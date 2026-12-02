@@ -37,6 +37,8 @@ private struct SearchContent: View {
             .autocorrectionDisabled()
             .onSubmit(of: .search) { Task { await model.search() } }
             .task(id: model.query) {
+                let current = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                if current == model.lastSearchedQuery { return }
                 try? await Task.sleep(for: .milliseconds(400))
                 if Task.isCancelled { return }
                 await model.search()

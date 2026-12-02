@@ -8,6 +8,7 @@ final class SearchViewModel {
     private(set) var isLoading: Bool = false
     private(set) var errorMessage: String?
     private(set) var hasSearched: Bool = false
+    private(set) var lastSearchedQuery: String = ""
 
     @ObservationIgnored private let api: LibriVoxAPI
 
@@ -17,6 +18,7 @@ final class SearchViewModel {
 
     func search() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastSearchedQuery = trimmed
         guard !trimmed.isEmpty else {
             results = []
             errorMessage = nil
