@@ -20,10 +20,16 @@ public struct LibriVoxAPI: Sendable {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LibriVoxAPIError.invalidURL }
 
-        var requests: [(field: String, value: String)] = [("title", trimmed)]
         let words: [String] = trimmed
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { $0.count >= 2 }
+        // A bare title value is an exact match; a leading "^" makes it a prefix match.
+        var requests: [(field: String, value: String)] = [("title", "^" + trimmed)]
+        if words.count > 1 {
+            for word in words {
+                requests.append((field: "title", value: "^" + word))
+            }
+        }
         for word in words {
             requests.append((field: "author", value: word))
         }
@@ -35,8 +41,14 @@ public struct LibriVoxAPI: Sendable {
 
         for request in requests {
             do {
-                let books = try await searchField(request.field, value: request.value)
+                var books = try await searchField(request.field, value: request.value)
                 successes += 1
+                if request.field == "title" && words.count > 1 {
+                    books = books.filter { book in
+                        let haystack = (book.title + " " + book.authorSummary).lowercased()
+                        return words.allSatisfy { haystack.contains($0.lowercased()) }
+                    }
+                }
                 for book in books where seen.insert(book.id).inserted {
                     merged.append(book)
                 }
