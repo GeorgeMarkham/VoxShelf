@@ -15,16 +15,53 @@ public struct LibriVoxAPI: Sendable {
         self.userAgent = userAgent
     }
 
+    /// Searches by title prefix and by author last name (per word), merging results.
     public func searchBooks(matching query: String) async throws -> [Book] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/title/\(encoded)/format/json") else {
-            throw LibriVoxAPIError.invalidURL
+        guard !trimmed.isEmpty else { throw LibriVoxAPIError.invalidURL }
+
+        var requests: [(field: String, value: String)] = [("title", trimmed)]
+        let words: [String] = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { $0.count >= 2 }
+        for word in words {
+            requests.append((field: "author", value: word))
         }
 
-        let data = try await performGET(url: url)
-        return try parseBooks(from: data)
+        var merged: [Book] = []
+        var seen = Set<String>()
+        var firstError: Error?
+        var successes = 0
+
+        for request in requests {
+            do {
+                let books = try await searchField(request.field, value: request.value)
+                successes += 1
+                for book in books where seen.insert(book.id).inserted {
+                    merged.append(book)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+
+        if successes == 0, let firstError { throw firstError }
+        return merged
+    }
+
+    private func searchField(_ field: String, value: String) async throws -> [Book] {
+        guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/format/json") else {
+            throw LibriVoxAPIError.invalidURL
+        }
+        do {
+            let data = try await performGET(url: url)
+            return try parseBooks(from: data)
+        } catch LibriVoxAPIError.httpStatus(404) {
+            return []
+        }
     }
 
     public func fetchBookDetails(for bookId: String) async throws -> BookDetail {
