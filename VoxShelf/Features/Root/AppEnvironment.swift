@@ -7,6 +7,7 @@ final class AppEnvironment {
     let downloads: OfflineDownloadService
     let player: AudiobookPlayerService
     let catalog: CatalogService
+    var isNowPlayingPresented: Bool = false
 
     init() {
         let stub = ProcessInfo.processInfo.arguments.contains("-UITestingStubMode")
