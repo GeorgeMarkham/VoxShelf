@@ -61,7 +61,6 @@ private struct BookmarkButton: View {
         } label: {
             Label(saved ? "Saved" : "Save", systemImage: saved ? "bookmark.fill" : "bookmark")
         }
-        .visibilityPriority(.high)
         .sensoryFeedback(.success, trigger: saved)
         .accessibilityIdentifier("bookmark_toggle_button")
         .accessibilityLabel(saved ? "Remove from Library" : "Save to Library")

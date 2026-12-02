@@ -25,4 +25,11 @@ final class AppEnvironment {
         self.downloads = OfflineDownloadService(storageRoot: root, client: files, library: library)
         self.player = AudiobookPlayerService(player: AVAudioPlayerAdapter(), library: library, storageRoot: root)
     }
+
+    func resume(bookId: String) {
+        Task { @MainActor in
+            guard let detail = try? await catalog.details(for: bookId) else { return }
+            player.resume(book: detail)
+        }
+    }
 }
