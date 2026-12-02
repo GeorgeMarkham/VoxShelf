@@ -13,12 +13,14 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            HomeView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
-                .tabItem { Label("Home", systemImage: "books.vertical.fill") }
-            SearchView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+            Tab("Home", systemImage: "books.vertical.fill") {
+                HomeView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+            }
+            Tab("Search", systemImage: "magnifyingglass") {
+                SearchView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+            }
         }
         .sheet(isPresented: Binding(
             get: { env.isNowPlayingPresented },
