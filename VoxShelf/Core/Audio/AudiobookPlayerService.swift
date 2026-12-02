@@ -1,0 +1,213 @@
+import Foundation
+import Observation
+import MediaPlayer
+
+@MainActor @Observable
+final class AudiobookPlayerService {
+    static let speedOptions: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
+
+    private(set) var currentBook: BookDetail?
+    private(set) var sectionIndex: Int = 0
+    private(set) var isPlaying: Bool = false
+    private(set) var isPlayingOffline: Bool = false
+    private(set) var elapsed: Double = 0
+    private(set) var duration: Double = 0
+    private(set) var rate: Float = 1.0
+
+    @ObservationIgnored private let player: AudioPlayerProtocol
+    @ObservationIgnored private let library: LibraryStore
+    @ObservationIgnored private let storageRoot: URL
+    @ObservationIgnored private var lastCheckpoint: Date = .distantPast
+    @ObservationIgnored private var pausedAt: Date?
+    @ObservationIgnored private var remoteConfigured = false
+
+    init(player: AudioPlayerProtocol, library: LibraryStore, storageRoot: URL) {
+        self.player = player
+        self.library = library
+        self.storageRoot = storageRoot
+        wire()
+    }
+
+    var currentSection: ChapterSection? {
+        guard let book = currentBook, book.sections.indices.contains(sectionIndex) else { return nil }
+        return book.sections[sectionIndex]
+    }
+
+    var hasActiveBook: Bool { currentBook != nil }
+
+    // MARK: Wiring
+
+    private func wire() {
+        player.onTimeUpdate = { [weak self] seconds, total in
+            guard let self else { return }
+            self.elapsed = seconds
+            if let total { self.duration = total }
+            if self.isPlaying, Date().timeIntervalSince(self.lastCheckpoint) >= 5 {
+                self.flushProgress()
+            }
+        }
+        player.onItemEnded = { [weak self] in
+            self?.advanceChapter()
+        }
+        player.onExternalPause = { [weak self] in
+            self?.pause()
+        }
+        player.onExternalPlay = { [weak self] in
+            self?.play()
+        }
+        configureRemoteCommands()
+    }
+
+    private func configureRemoteCommands() {
+        guard !remoteConfigured else { return }
+        remoteConfigured = true
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.play() }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.pause() }
+            return .success
+        }
+        center.skipForwardCommand.preferredIntervals = [15]
+        center.skipForwardCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.skip(by: 15) }
+            return .success
+        }
+        center.skipBackwardCommand.preferredIntervals = [15]
+        center.skipBackwardCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.skip(by: -15) }
+            return .success
+        }
+    }
+
+    // MARK: Resolution
+
+    private func resolveURL(book: BookDetail, index: Int) -> URL? {
+        if let record = library.downloadedChapter(bookId: book.id, sectionIndex: index) {
+            let local = storageRoot.appendingPathComponent(record.relativeFilePath)
+            if FileManager.default.fileExists(atPath: local.path) {
+                isPlayingOffline = true
+                return local
+            }
+        }
+        isPlayingOffline = false
+        return book.sections[index].streamURL
+    }
+
+    // MARK: Commands
+
+    func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) {
+        guard book.sections.indices.contains(index), let url = resolveURL(book: book, index: index) else { return }
+        currentBook = book
+        sectionIndex = index
+        elapsed = seconds
+        duration = Double(book.sections[index].playtimeSeconds ?? 0)
+        player.load(url: url, startAt: seconds)
+        player.setRate(rate)
+        player.play()
+        isPlaying = true
+        pausedAt = nil
+        flushProgress()
+        updateNowPlaying()
+    }
+
+    func resume(book: BookDetail) {
+        guard let saved = library.progress(for: book.id) else {
+            play(book: book, sectionIndex: 0)
+            return
+        }
+        var start = saved.elapsedSeconds
+        if Date().timeIntervalSince(saved.updatedAt) > 300 {
+            start = max(start - 3, 0)
+        }
+        let index = min(max(saved.sectionIndex, 0), max(book.sections.count - 1, 0))
+        play(book: book, sectionIndex: index, startAt: start)
+    }
+
+    func togglePlayPause() {
+        if isPlaying { pause() } else { play() }
+    }
+
+    func play() {
+        guard currentBook != nil else { return }
+        player.play()
+        isPlaying = true
+        pausedAt = nil
+        updateNowPlaying()
+    }
+
+    func pause() {
+        guard isPlaying else { return }
+        player.pause()
+        isPlaying = false
+        pausedAt = Date()
+        flushProgress()
+        updateNowPlaying()
+    }
+
+    func seek(to seconds: Double) {
+        let upper = duration > 0 ? duration : max(seconds, 0)
+        let target = min(max(seconds, 0), upper)
+        player.seek(to: target)
+        elapsed = target
+        flushProgress()
+        updateNowPlaying()
+    }
+
+    func skip(by delta: Double) {
+        seek(to: elapsed + delta)
+    }
+
+    func setRate(_ newRate: Float) {
+        rate = newRate
+        player.setRate(newRate)
+        updateNowPlaying()
+    }
+
+    func selectChapter(_ index: Int) {
+        guard let book = currentBook else { return }
+        play(book: book, sectionIndex: index)
+    }
+
+    private func advanceChapter() {
+        guard let book = currentBook else { return }
+        let next = sectionIndex + 1
+        if next < book.sections.count {
+            play(book: book, sectionIndex: next)
+        } else {
+            isPlaying = false
+            player.pause()
+            updateNowPlaying()
+        }
+    }
+
+    func flushProgress() {
+        guard let book = currentBook, let section = currentSection else { return }
+        lastCheckpoint = Date()
+        library.saveProgress(
+            bookId: book.id,
+            bookTitle: book.title,
+            authorsSummary: book.authorSummary,
+            sectionIndex: sectionIndex,
+            sectionTitle: section.title,
+            elapsedSeconds: elapsed,
+            totalSectionSeconds: duration > 0 ? duration : nil
+        )
+    }
+
+    // MARK: Now Playing
+
+    private func updateNowPlaying() {
+        guard let book = currentBook, let section = currentSection else { return }
+        var info: [String: Any] = [:]
+        info[MPMediaItemPropertyTitle] = section.title
+        info[MPMediaItemPropertyAlbumTitle] = book.title
+        info[MPMediaItemPropertyArtist] = book.authorSummary
+        info[MPMediaItemPropertyPlaybackDuration] = duration
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(rate) : 0.0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+}

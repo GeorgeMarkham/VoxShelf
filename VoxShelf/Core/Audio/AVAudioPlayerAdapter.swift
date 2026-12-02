@@ -1,0 +1,112 @@
+import Foundation
+import AVFoundation
+
+@MainActor
+final class AVAudioPlayerAdapter: AudioPlayerProtocol {
+    var onTimeUpdate: ((Double, Double?) -> Void)?
+    var onItemEnded: (() -> Void)?
+    var onExternalPause: (() -> Void)?
+    var onExternalPlay: (() -> Void)?
+
+    private let player = AVPlayer()
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+    private var rate: Float = 1.0
+
+    init() {
+        player.defaultRate = 1.0
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio)
+
+        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            let seconds = time.seconds
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                var duration: Double?
+                if let item = self.player.currentItem {
+                    let value = item.duration.seconds
+                    if value.isFinite && value > 0 { duration = value }
+                }
+                if seconds.isFinite {
+                    self.onTimeUpdate?(seconds, duration)
+                }
+            }
+        }
+
+        let center = NotificationCenter.default
+        let interruption = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            MainActor.assumeIsolated {
+                if let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began {
+                    self?.onExternalPause?()
+                }
+            }
+        }
+        let route = center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            MainActor.assumeIsolated {
+                if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable {
+                    self?.onExternalPause?()
+                }
+            }
+        }
+        observers = [interruption, route]
+    }
+
+    func load(url: URL, startAt seconds: Double) {
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        let item = AVPlayerItem(url: url)
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.onItemEnded?()
+            }
+        }
+        player.replaceCurrentItem(with: item)
+        if seconds > 0 {
+            player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        }
+    }
+
+    func play() {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.defaultRate = rate
+        player.play()
+        player.rate = rate
+    }
+
+    func pause() {
+        player.pause()
+    }
+
+    func seek(to seconds: Double) {
+        player.seek(
+            to: CMTime(seconds: max(seconds, 0), preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+    }
+
+    func setRate(_ rate: Float) {
+        self.rate = rate
+        player.defaultRate = rate
+        if player.timeControlStatus != .paused {
+            player.rate = rate
+        }
+    }
+}

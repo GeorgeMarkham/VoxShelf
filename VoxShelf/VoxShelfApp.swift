@@ -1,32 +1,22 @@
-//
-//  VoxShelfApp.swift
-//  VoxShelf
-//
-//  Created by George on 02/12/2026.
-//
-
 import SwiftUI
 import SwiftData
 
 @main
 struct VoxShelfApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    @State private var env = AppEnvironment()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environment(env)
+                .tint(Theme.accent)
         }
-        .modelContainer(sharedModelContainer)
+        .modelContainer(env.library.modelContainer)
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .inactive || newPhase == .background {
+                env.player.flushProgress()
+            }
+        }
     }
 }
