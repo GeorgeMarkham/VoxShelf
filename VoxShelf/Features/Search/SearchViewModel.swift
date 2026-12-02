@@ -21,6 +21,7 @@ final class SearchViewModel {
             results = []
             errorMessage = nil
             hasSearched = false
+            isLoading = false
             return
         }
         isLoading = true
@@ -29,6 +30,9 @@ final class SearchViewModel {
             let found = try await api.searchBooks(matching: trimmed)
             results = found
         } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return
+            }
             results = []
             errorMessage = "We couldn't reach the audiobook catalog. Check your connection and try again."
         }

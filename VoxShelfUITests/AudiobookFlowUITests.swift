@@ -14,11 +14,10 @@ final class AudiobookFlowUITests: XCTestCase {
 
     private func openFirstResult(_ app: XCUIApplication) {
         app.tabBars.buttons["Search"].tap()
-        let field = app.textFields["search_text_field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("Dickens")
-        app.buttons["search_submit_button"].tap()
         let row = app.buttons["book_row_1"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()

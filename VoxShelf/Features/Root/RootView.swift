@@ -17,7 +17,7 @@ struct RootView: View {
                 HomeView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
-            Tab("Search", systemImage: "magnifyingglass", role: .search) {
+            Tab("Search", systemImage: "magnifyingglass") {
                 SearchView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }

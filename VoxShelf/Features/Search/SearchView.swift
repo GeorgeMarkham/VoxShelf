@@ -31,43 +31,16 @@ private struct SearchContent: View {
     @Bindable var model: SearchViewModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            SearchBar(model: model)
-            ResultsArea(model: model)
-        }
-    }
-}
-
-private struct SearchBar: View {
-    @Bindable var model: SearchViewModel
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Title or author", text: $model.query)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit { Task { await model.search() } }
-                    .accessibilityIdentifier("search_text_field")
+        ResultsArea(model: model)
+            .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .onSubmit(of: .search) { Task { await model.search() } }
+            .task(id: model.query) {
+                try? await Task.sleep(for: .milliseconds(400))
+                if Task.isCancelled { return }
+                await model.search()
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            Button {
-                Task { await model.search() }
-            } label: {
-                Text("Search")
-                    .fontWeight(.semibold)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("search_submit_button")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
     }
 }
 
