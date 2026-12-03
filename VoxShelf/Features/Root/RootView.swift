@@ -1,0 +1,32 @@
+import SwiftUI
+
+extension Book {
+    /// Rebuilds a lightweight `Book` from persisted summary fields.
+    init(storedId: String, title: String, authorsSummary: String, totalTime: String? = nil) {
+        let authors: [Author] = authorsSummary.isEmpty ? [] : [Author(firstName: nil, lastName: authorsSummary)]
+        self.init(id: storedId, title: title, authors: authors, totalTime: totalTime)
+    }
+}
+
+struct RootView: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        TabView {
+            Tab("Home", systemImage: "books.vertical.fill") {
+                HomeView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+            }
+            Tab("Search", systemImage: "magnifyingglass") {
+                SearchView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { env.isNowPlayingPresented },
+            set: { env.isNowPlayingPresented = $0 }
+        )) {
+            NowPlayingView()
+        }
+    }
+}
