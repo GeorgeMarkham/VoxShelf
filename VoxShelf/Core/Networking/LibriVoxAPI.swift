@@ -87,7 +87,7 @@ public struct LibriVoxAPI: Sendable {
 
     private func searchField(_ field: String, value: String) async throws -> [Book] {
         guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/format/json") else {
+              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/coverart/1/format/json") else {
             throw LibriVoxAPIError.invalidURL
         }
         do {
@@ -102,7 +102,7 @@ public struct LibriVoxAPI: Sendable {
         let trimmedId = bookId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty,
               let encodedId = trimmedId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/id/\(encodedId)/extended/1/format/json") else {
+              let url = URL(string: "\(baseURL)/id/\(encodedId)/extended/1/coverart/1/format/json") else {
             throw LibriVoxAPIError.invalidURL
         }
 
@@ -165,7 +165,9 @@ public struct LibriVoxAPI: Sendable {
                 return []
             }
 
-            return try JSONDecoder().decode([Book].self, from: normalizedData)
+            let books = try JSONDecoder().decode([Book].self, from: normalizedData)
+            CoverCache.shared.register(books.map { (id: $0.id, thumbnail: $0.thumbnailURL, full: $0.coverURL) })
+            return books
         } catch let error as LibriVoxAPIError {
             throw error
         } catch {
@@ -196,7 +198,9 @@ public struct LibriVoxAPI: Sendable {
             }
 
             let bookData = try JSONSerialization.data(withJSONObject: validBook)
-            return try JSONDecoder().decode(BookDetail.self, from: bookData)
+            let detail = try JSONDecoder().decode(BookDetail.self, from: bookData)
+            CoverCache.shared.register([(id: detail.id, thumbnail: detail.thumbnailURL, full: detail.coverURL)])
+            return detail
         } catch let error as LibriVoxAPIError {
             throw error
         } catch {

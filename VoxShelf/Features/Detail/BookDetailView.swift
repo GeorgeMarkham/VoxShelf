@@ -111,7 +111,12 @@ private struct DetailActions: View {
     @Environment(AppEnvironment.self) private var env
     let detail: BookDetail
 
+    private var isCurrentBook: Bool {
+        env.player.currentBook?.id == detail.id && env.player.isPlaying
+    }
+
     private var playLabel: String {
+        if isCurrentBook { return "Now Playing" }
         _ = env.library.revision
         if let saved = env.library.progress(for: detail.id) {
             return "Resume Chapter \(saved.sectionIndex + 1) • \(Theme.formatTime(saved.elapsedSeconds))"
@@ -122,9 +127,13 @@ private struct DetailActions: View {
     var body: some View {
         VStack(spacing: 12) {
             Button {
-                env.player.resume(book: detail)
+                if isCurrentBook {
+                    env.isNowPlayingPresented = true
+                } else {
+                    env.player.resume(book: detail)
+                }
             } label: {
-                Label(playLabel, systemImage: "play.fill")
+                Label(playLabel, systemImage: isCurrentBook ? "waveform" : "play.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }

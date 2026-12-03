@@ -73,9 +73,9 @@ struct BookCoverView: View {
     let title: String
     var width: CGFloat = 110
 
-    var body: some View {
+    private var placeholder: some View {
         let colors: [Color] = Theme.coverColors(for: bookId)
-        ZStack(alignment: .bottomLeading) {
+        return ZStack(alignment: .bottomLeading) {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             Image(systemName: "waveform")
                 .font(.system(size: width * 0.5, weight: .bold))
@@ -87,6 +87,23 @@ struct BookCoverView: View {
                 .lineLimit(4)
                 .multilineTextAlignment(.leading)
                 .padding(8)
+        }
+    }
+
+    var body: some View {
+        let url: URL? = CoverCache.shared.url(for: bookId, preferFull: width >= 100)
+        Group {
+            if let url {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        placeholder
+                    }
+                }
+            } else {
+                placeholder
+            }
         }
         .frame(width: width, height: width * 1.45)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

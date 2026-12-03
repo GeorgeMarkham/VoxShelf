@@ -16,11 +16,12 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     private var endObserver: NSObjectProtocol?
     private var observers: [NSObjectProtocol] = []
     private var rate: Float = 1.0
+    private var isSessionActive = false
+    private var isActivatingSession = false
+    private var wantsPlay = false
 
     init() {
         player.defaultRate = 1.0
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio)
 
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
@@ -47,6 +48,8 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             Task { @MainActor in
                 if let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began {
+                    self?.isSessionActive = false
+                    self?.wantsPlay = false
                     self?.onExternalPause?()
                 }
             }
@@ -106,13 +109,40 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     }
 
     func play() {
-        try? AVAudioSession.sharedInstance().setActive(true)
+        wantsPlay = true
+        if isSessionActive {
+            startPlayback()
+            return
+        }
+        guard !isActivatingSession else { return }
+        isActivatingSession = true
+        Task { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            var succeeded = false
+            do {
+                try session.setCategory(.playback, mode: .spokenAudio)
+                succeeded = try await session.activate()
+            } catch {
+                succeeded = false
+            }
+            self?.sessionActivationFinished(success: succeeded)
+        }
+    }
+
+    private func sessionActivationFinished(success: Bool) {
+        isActivatingSession = false
+        isSessionActive = success
+        if wantsPlay { startPlayback() }
+    }
+
+    private func startPlayback() {
         player.defaultRate = rate
         player.play()
         player.rate = rate
     }
 
     func pause() {
+        wantsPlay = false
         player.pause()
     }
 

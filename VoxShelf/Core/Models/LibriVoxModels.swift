@@ -1,5 +1,13 @@
 import Foundation
 
+/// Decodes an optional URL string, trimming whitespace and upgrading http to https.
+nonisolated func decodeLink<Key: CodingKey>(_ container: KeyedDecodingContainer<Key>, _ key: Key) -> URL? {
+    let raw: String? = try? container.decodeIfPresent(String.self, forKey: key)
+    guard var text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+    if text.hasPrefix("http://") { text = "https://" + text.dropFirst(7) }
+    return URL(string: text)
+}
+
 public struct Author: Codable, Sendable, Equatable, Hashable {
     public let firstName: String?
     public let lastName: String?
@@ -27,6 +35,8 @@ public struct Book: Codable, Sendable, Identifiable, Equatable, Hashable {
     public let authors: [Author]
     public let totalTime: String?
     public let language: String?
+    public let thumbnailURL: URL?
+    public let coverURL: URL?
 
     public var authorSummary: String {
         authors.isEmpty ? "Unknown Author" : authors.map(\.fullName).joined(separator: ", ")
@@ -38,6 +48,8 @@ public struct Book: Codable, Sendable, Identifiable, Equatable, Hashable {
         case authors
         case totalTime = "totaltime"
         case language
+        case thumbnailURL = "coverart_thumbnail"
+        case coverURL = "coverart_jpg"
     }
 
     public init(
@@ -45,13 +57,17 @@ public struct Book: Codable, Sendable, Identifiable, Equatable, Hashable {
         title: String,
         authors: [Author] = [],
         totalTime: String? = nil,
-        language: String? = nil
+        language: String? = nil,
+        thumbnailURL: URL? = nil,
+        coverURL: URL? = nil
     ) {
         self.id = id
         self.title = title
         self.authors = authors
         self.totalTime = totalTime
         self.language = language
+        self.thumbnailURL = thumbnailURL
+        self.coverURL = coverURL
     }
 
     public init(from decoder: Decoder) throws {
@@ -69,6 +85,8 @@ public struct Book: Codable, Sendable, Identifiable, Equatable, Hashable {
         self.authors = try container.decodeIfPresent([Author].self, forKey: .authors) ?? []
         self.totalTime = try container.decodeIfPresent(String.self, forKey: .totalTime)
         self.language = try container.decodeIfPresent(String.self, forKey: .language)
+        self.thumbnailURL = decodeLink(container, .thumbnailURL)
+        self.coverURL = decodeLink(container, .coverURL)
     }
 }
 
@@ -158,6 +176,8 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
     public let authors: [Author]
     public let totalTime: String?
     public let sections: [ChapterSection]
+    public let thumbnailURL: URL?
+    public let coverURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -166,6 +186,8 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
         case authors
         case totalTime = "totaltime"
         case sections
+        case thumbnailURL = "coverart_thumbnail"
+        case coverURL = "coverart_jpg"
     }
 
     public init(
@@ -174,7 +196,9 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
         description: String? = nil,
         authors: [Author] = [],
         totalTime: String? = nil,
-        sections: [ChapterSection] = []
+        sections: [ChapterSection] = [],
+        thumbnailURL: URL? = nil,
+        coverURL: URL? = nil
     ) {
         self.id = id
         self.title = title
@@ -182,6 +206,8 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
         self.authors = authors
         self.totalTime = totalTime
         self.sections = sections
+        self.thumbnailURL = thumbnailURL
+        self.coverURL = coverURL
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +225,8 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
         self.description = try container.decodeIfPresent(String.self, forKey: .description)
         self.authors = try container.decodeIfPresent([Author].self, forKey: .authors) ?? []
         self.totalTime = try container.decodeIfPresent(String.self, forKey: .totalTime)
+        self.thumbnailURL = decodeLink(container, .thumbnailURL)
+        self.coverURL = decodeLink(container, .coverURL)
 
         let rawSections = try container.decodeIfPresent([ChapterSection].self, forKey: .sections) ?? []
         self.sections = rawSections.enumerated().map { index, section in
