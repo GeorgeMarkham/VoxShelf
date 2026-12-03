@@ -28,5 +28,14 @@ struct RootView: View {
         )) {
             NowPlayingView()
         }
+        .alert(
+            "Playback Problem",
+            isPresented: Binding(
+                get: { env.player.playbackError != nil && !env.isNowPlayingPresented },
+                set: { if !$0 { env.player.playbackError = nil } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(env.player.playbackError ?? "") }
+        )
     }
 }

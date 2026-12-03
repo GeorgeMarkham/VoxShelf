@@ -200,10 +200,11 @@ private struct ChapterList: View {
     let detail: BookDetail
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let downloaded: Set<Int> = env.downloads.downloadedIndexes(bookId: detail.id)
+        LazyVStack(alignment: .leading, spacing: 8) {
             Text("Chapters").font(.headline)
             ForEach(Array(detail.sections.enumerated()), id: \.offset) { index, section in
-                ChapterRow(detail: detail, index: index, section: section)
+                ChapterRow(detail: detail, index: index, section: section, offline: downloaded.contains(index))
             }
         }
     }
@@ -214,10 +215,10 @@ private struct ChapterRow: View {
     let detail: BookDetail
     let index: Int
     let section: ChapterSection
+    let offline: Bool
 
     var body: some View {
         let isCurrent: Bool = env.player.currentBook?.id == detail.id && env.player.sectionIndex == index
-        let offline: Bool = env.downloads.isChapterDownloaded(bookId: detail.id, sectionIndex: index)
         Button {
             env.player.play(book: detail, sectionIndex: index)
         } label: {

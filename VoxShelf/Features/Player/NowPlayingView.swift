@@ -52,6 +52,15 @@ struct NowPlayingView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDragIndicator(.visible)
+        .alert(
+            "Playback Problem",
+            isPresented: Binding(
+                get: { env.player.playbackError != nil },
+                set: { if !$0 { env.player.playbackError = nil } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(env.player.playbackError ?? "") }
+        )
     }
 
     private var scrubber: some View {

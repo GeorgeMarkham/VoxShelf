@@ -55,6 +55,17 @@ final class OfflineDownloadService {
         return fileManager.fileExists(atPath: storageRoot.appendingPathComponent(record.relativeFilePath).path)
     }
 
+    /// One fetch for the whole book instead of one per chapter row.
+    func downloadedIndexes(bookId: String) -> Set<Int> {
+        _ = library.revision
+        var result = Set<Int>()
+        for record in library.downloadedChapters(for: bookId) {
+            let path = storageRoot.appendingPathComponent(record.relativeFilePath).path
+            if fileManager.fileExists(atPath: path) { result.insert(record.sectionIndex) }
+        }
+        return result
+    }
+
     func downloadBook(_ detail: BookDetail) {
         let bookId = detail.id
         guard tasks[bookId] == nil else { return }

@@ -28,8 +28,14 @@ final class AppEnvironment {
 
     func resume(bookId: String) {
         Task { @MainActor in
-            guard let detail = try? await catalog.details(for: bookId) else { return }
-            player.resume(book: detail)
+            do {
+                let detail = try await catalog.details(for: bookId)
+                player.resume(book: detail)
+            } catch is CancellationError {
+                return
+            } catch {
+                player.playbackError = "We couldn't load this audiobook. Check your connection and try again."
+            }
         }
     }
 }

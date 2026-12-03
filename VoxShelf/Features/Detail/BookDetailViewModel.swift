@@ -22,6 +22,10 @@ final class BookDetailViewModel {
         do {
             detail = try await catalog.details(for: book.id)
         } catch {
+            if Task.isCancelled || error is CancellationError {
+                isLoading = false
+                return
+            }
             errorMessage = "We couldn't load this audiobook. Check your connection and try again."
         }
         isLoading = false

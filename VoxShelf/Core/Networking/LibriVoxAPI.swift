@@ -115,6 +115,7 @@ public struct LibriVoxAPI: Sendable {
     private func performGET(url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        request.timeoutInterval = 30
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
 
         let data: Data
@@ -122,6 +123,10 @@ public struct LibriVoxAPI: Sendable {
 
         do {
             (data, response) = try await httpClient.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw LibriVoxAPIError.networkError(error.localizedDescription)
         }

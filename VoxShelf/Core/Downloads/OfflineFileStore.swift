@@ -23,9 +23,15 @@ actor OfflineFileStore {
         let manager = FileManager.default
         let relative = OfflineStorage.relativePath(bookId: bookId, sectionIndex: sectionIndex)
         let destination = root.appendingPathComponent(relative)
-        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? manager.removeItem(at: destination)
-        try manager.moveItem(at: temp, to: destination)
+        do {
+            try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? manager.removeItem(at: destination)
+            try manager.moveItem(at: temp, to: destination)
+        } catch {
+            // Don't leak the downloaded temp file (e.g. disk full).
+            try? manager.removeItem(at: temp)
+            throw error
+        }
         let attributes = try? manager.attributesOfItem(atPath: destination.path)
         return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
     }

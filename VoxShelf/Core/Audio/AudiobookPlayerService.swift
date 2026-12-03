@@ -35,8 +35,6 @@ final class AudiobookPlayerService {
         return book.sections[sectionIndex]
     }
 
-    var hasActiveBook: Bool { currentBook != nil }
-
     // MARK: Wiring
 
     private func wire() {
@@ -162,6 +160,7 @@ final class AudiobookPlayerService {
     }
 
     func seek(to seconds: Double) {
+        guard seconds.isFinite else { return }
         let upper = duration > 0 ? duration : max(seconds, 0)
         let target = min(max(seconds, 0), upper)
         player.seek(to: target)
@@ -178,11 +177,6 @@ final class AudiobookPlayerService {
         rate = newRate
         player.setRate(newRate)
         updateNowPlaying()
-    }
-
-    func selectChapter(_ index: Int) {
-        guard let book = currentBook else { return }
-        play(book: book, sectionIndex: index)
     }
 
     private func advanceChapter() {
