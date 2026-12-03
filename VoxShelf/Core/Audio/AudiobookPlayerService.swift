@@ -112,6 +112,10 @@ final class AudiobookPlayerService {
         }
         playbackError = nil
         let safeStart: Double = seconds.isFinite ? max(seconds, 0) : 0
+        // Save the outgoing book's exact position first; otherwise returning to it resumes from the last 5s checkpoint.
+        if currentBook != nil {
+            flushProgress()
+        }
         currentBook = book
         sectionIndex = index
         elapsed = safeStart

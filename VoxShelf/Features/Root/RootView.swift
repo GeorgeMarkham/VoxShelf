@@ -21,12 +21,17 @@ struct RootView: View {
                 SearchView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
+            Tab("Settings", systemImage: "gearshape.fill") {
+                SettingsView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+            }
         }
         .sheet(isPresented: Binding(
             get: { env.isNowPlayingPresented },
             set: { env.isNowPlayingPresented = $0 }
         )) {
             NowPlayingView()
+                .environment(env)
         }
         .alert(
             "Playback Problem",
