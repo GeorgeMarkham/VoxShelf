@@ -5,18 +5,19 @@ import Observation
 @MainActor @Observable
 final class CatalogService {
     @ObservationIgnored let api: LibriVoxAPI
-    @ObservationIgnored private let storageRoot: URL
+    @ObservationIgnored private let files: OfflineFileStore
 
     init(api: LibriVoxAPI, storageRoot: URL) {
         self.api = api
-        self.storageRoot = storageRoot
+        self.files = OfflineFileStore(root: storageRoot)
     }
 
     func details(for bookId: String) async throws -> BookDetail {
         do {
             return try await api.fetchBookDetails(for: bookId)
         } catch {
-            if let cached = OfflineStorage.cachedDetail(root: storageRoot, bookId: bookId) {
+            if let data = await files.readDetail(bookId: bookId),
+               let cached = try? JSONDecoder().decode(BookDetail.self, from: data) {
                 return cached
             }
             throw error

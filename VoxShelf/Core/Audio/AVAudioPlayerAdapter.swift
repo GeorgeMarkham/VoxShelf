@@ -25,7 +25,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             let seconds = time.seconds
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 guard let self else { return }
                 var duration: Double?
                 if let item = self.player.currentItem {
@@ -45,7 +45,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 if let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began {
                     self?.onExternalPause?()
                 }
@@ -57,7 +57,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable {
                     self?.onExternalPause?()
                 }
@@ -76,7 +76,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 self?.onItemEnded?()
             }
         }
@@ -88,16 +88,14 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 self?.onFailure?()
             }
         }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             if observed.status == .failed {
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self?.onFailure?()
-                    }
+                Task { @MainActor in
+                    self?.onFailure?()
                 }
             }
         }
