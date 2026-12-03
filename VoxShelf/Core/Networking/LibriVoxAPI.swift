@@ -39,9 +39,31 @@ public struct LibriVoxAPI: Sendable {
         var firstError: Error?
         var successes = 0
 
-        for request in requests {
+        // Fire all field searches concurrently instead of one after another.
+        let planned: [(field: String, value: String)] = requests
+        let outcomes: [(Int, Result<[Book], Error>)] = await withTaskGroup(
+            of: (Int, Result<[Book], Error>).self
+        ) { group in
+            for (offset, request) in planned.enumerated() {
+                group.addTask {
+                    do {
+                        let found = try await self.searchField(request.field, value: request.value)
+                        return (offset, .success(found))
+                    } catch {
+                        return (offset, .failure(error))
+                    }
+                }
+            }
+            var collected: [(Int, Result<[Book], Error>)] = []
+            for await item in group { collected.append(item) }
+            return collected
+        }
+        if Task.isCancelled { throw CancellationError() }
+
+        for (offset, outcome) in outcomes.sorted(by: { $0.0 < $1.0 }) {
+            let request = planned[offset]
             do {
-                var books = try await searchField(request.field, value: request.value)
+                var books = try outcome.get()
                 successes += 1
                 if request.field == "title" && words.count > 1 {
                     books = books.filter { book in

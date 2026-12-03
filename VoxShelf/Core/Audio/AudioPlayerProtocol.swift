@@ -8,6 +8,8 @@ protocol AudioPlayerProtocol: AnyObject {
     /// Called when the system pauses playback (interruption, route change, remote pause).
     var onExternalPause: (() -> Void)? { get set }
     var onExternalPlay: (() -> Void)? { get set }
+    /// Called when the current item cannot be loaded or played.
+    var onFailure: (() -> Void)? { get set }
 
     func load(url: URL, startAt seconds: Double)
     func play()

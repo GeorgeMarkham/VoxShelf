@@ -13,6 +13,8 @@ final class AudiobookPlayerService {
     private(set) var elapsed: Double = 0
     private(set) var duration: Double = 0
     private(set) var rate: Float = 1.0
+    /// Plain-language playback problem for the UI; nil when healthy.
+    var playbackError: String?
 
     @ObservationIgnored private let player: AudioPlayerProtocol
     @ObservationIgnored private let library: LibraryStore
@@ -40,11 +42,18 @@ final class AudiobookPlayerService {
     private func wire() {
         player.onTimeUpdate = { [weak self] seconds, total in
             guard let self else { return }
-            self.elapsed = seconds
-            if let total { self.duration = total }
+            if abs(self.elapsed - seconds) >= 0.25 { self.elapsed = seconds }
+            if let total, abs(self.duration - total) >= 0.5 { self.duration = total }
             if self.isPlaying, Date().timeIntervalSince(self.lastCheckpoint) >= 5 {
-                self.flushProgress()
+                self.flushProgress(notify: false)
             }
+        }
+        player.onFailure = { [weak self] in
+            guard let self else { return }
+            self.player.pause()
+            self.isPlaying = false
+            self.playbackError = "This chapter couldn't be played. Check your connection and try again."
+            self.updateNowPlaying()
         }
         player.onItemEnded = { [weak self] in
             self?.advanceChapter()
@@ -99,12 +108,17 @@ final class AudiobookPlayerService {
     // MARK: Commands
 
     func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) {
-        guard book.sections.indices.contains(index), let url = resolveURL(book: book, index: index) else { return }
+        guard book.sections.indices.contains(index), let url = resolveURL(book: book, index: index) else {
+            playbackError = "This chapter isn't available to play."
+            return
+        }
+        playbackError = nil
+        let safeStart: Double = seconds.isFinite ? max(seconds, 0) : 0
         currentBook = book
         sectionIndex = index
-        elapsed = seconds
+        elapsed = safeStart
         duration = Double(book.sections[index].playtimeSeconds ?? 0)
-        player.load(url: url, startAt: seconds)
+        player.load(url: url, startAt: safeStart)
         player.setRate(rate)
         player.play()
         isPlaying = true
@@ -183,7 +197,7 @@ final class AudiobookPlayerService {
         }
     }
 
-    func flushProgress() {
+    func flushProgress(notify: Bool = true) {
         guard let book = currentBook, let section = currentSection else { return }
         lastCheckpoint = Date()
         library.saveProgress(
@@ -193,7 +207,8 @@ final class AudiobookPlayerService {
             sectionIndex: sectionIndex,
             sectionTitle: section.title,
             elapsedSeconds: elapsed,
-            totalSectionSeconds: duration > 0 ? duration : nil
+            totalSectionSeconds: duration > 0 ? duration : nil,
+            notify: notify
         )
     }
 

@@ -7,7 +7,10 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     var onItemEnded: (() -> Void)?
     var onExternalPause: (() -> Void)?
     var onExternalPlay: (() -> Void)?
+    var onFailure: (() -> Void)?
 
+    private var statusObservation: NSKeyValueObservation?
+    private var failObserver: NSObjectProtocol?
     private let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -77,8 +80,29 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
                 self?.onItemEnded?()
             }
         }
+        if let failObserver {
+            NotificationCenter.default.removeObserver(failObserver)
+        }
+        failObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.onFailure?()
+            }
+        }
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            if observed.status == .failed {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.onFailure?()
+                    }
+                }
+            }
+        }
         player.replaceCurrentItem(with: item)
-        if seconds > 0 {
+        if seconds.isFinite, seconds > 0 {
             player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         }
     }
@@ -95,6 +119,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     }
 
     func seek(to seconds: Double) {
+        guard seconds.isFinite else { return }
         player.seek(
             to: CMTime(seconds: max(seconds, 0), preferredTimescale: 600),
             toleranceBefore: .zero,

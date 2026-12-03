@@ -8,6 +8,7 @@ final class MockAudioPlayer: AudioPlayerProtocol {
     var onItemEnded: (() -> Void)?
     var onExternalPause: (() -> Void)?
     var onExternalPlay: (() -> Void)?
+    var onFailure: (() -> Void)?
     var loadedURL: URL?
     var loadedStart: Double = 0
     var seeks: [Double] = []
