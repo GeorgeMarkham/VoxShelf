@@ -11,6 +11,7 @@ final class SearchViewModel {
     private(set) var lastSearchedQuery: String = ""
 
     @ObservationIgnored private let api: LibriVoxAPI
+    @ObservationIgnored private var generation: Int = 0
 
     init(api: LibriVoxAPI) {
         self.api = api
@@ -18,6 +19,8 @@ final class SearchViewModel {
 
     func search() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        generation += 1
+        let token = generation
         lastSearchedQuery = trimmed
         guard !trimmed.isEmpty else {
             results = []
@@ -30,9 +33,15 @@ final class SearchViewModel {
         errorMessage = nil
         do {
             let found = try await api.searchBooks(matching: trimmed)
+            // A newer search owns the UI state now; don't overwrite it.
+            guard token == generation else { return }
             results = found
         } catch {
+            guard token == generation else { return }
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                // Reset so the same query can be searched again instead of a stuck spinner.
+                isLoading = false
+                lastSearchedQuery = ""
                 return
             }
             results = []

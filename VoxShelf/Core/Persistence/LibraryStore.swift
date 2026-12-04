@@ -21,16 +21,25 @@ final class LibraryStore {
             DownloadedChapterRecord.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+        if let container = try? ModelContainer(for: schema, configurations: [config]) {
+            return container
+        }
+        // Persistent store unreadable: fall back to memory so the app still launches.
+        let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         do {
-            return try ModelContainer(for: schema, configurations: [config])
+            return try ModelContainer(for: schema, configurations: [memory])
         } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+            fatalError("Could not create in-memory ModelContainer: \(error)")
         }
     }
 
-    private func commit() {
-        try? context.save()
-        revision += 1
+    private func commit(notify: Bool = true) {
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+        }
+        if notify { revision += 1 }
     }
 
     // MARK: Progress
@@ -43,7 +52,8 @@ final class LibraryStore {
         sectionTitle: String,
         elapsedSeconds: Double,
         totalSectionSeconds: Double?,
-        updatedAt: Date = .now
+        updatedAt: Date = .now,
+        notify: Bool = true
     ) {
         if let existing = progress(for: bookId) {
             existing.bookTitle = bookTitle
@@ -65,7 +75,7 @@ final class LibraryStore {
                 updatedAt: updatedAt
             ))
         }
-        commit()
+        commit(notify: notify)
     }
 
     func progress(for bookId: String) -> PlaybackProgressRecord? {

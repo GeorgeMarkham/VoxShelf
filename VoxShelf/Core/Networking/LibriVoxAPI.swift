@@ -39,9 +39,31 @@ public struct LibriVoxAPI: Sendable {
         var firstError: Error?
         var successes = 0
 
-        for request in requests {
+        // Fire all field searches concurrently instead of one after another.
+        let planned: [(field: String, value: String)] = requests
+        let outcomes: [(Int, Result<[Book], Error>)] = await withTaskGroup(
+            of: (Int, Result<[Book], Error>).self
+        ) { group in
+            for (offset, request) in planned.enumerated() {
+                group.addTask {
+                    do {
+                        let found = try await self.searchField(request.field, value: request.value)
+                        return (offset, .success(found))
+                    } catch {
+                        return (offset, .failure(error))
+                    }
+                }
+            }
+            var collected: [(Int, Result<[Book], Error>)] = []
+            for await item in group { collected.append(item) }
+            return collected
+        }
+        if Task.isCancelled { throw CancellationError() }
+
+        for (offset, outcome) in outcomes.sorted(by: { $0.0 < $1.0 }) {
+            let request = planned[offset]
             do {
-                var books = try await searchField(request.field, value: request.value)
+                var books = try outcome.get()
                 successes += 1
                 if request.field == "title" && words.count > 1 {
                     books = books.filter { book in
@@ -65,7 +87,7 @@ public struct LibriVoxAPI: Sendable {
 
     private func searchField(_ field: String, value: String) async throws -> [Book] {
         guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/format/json") else {
+              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/coverart/1/format/json") else {
             throw LibriVoxAPIError.invalidURL
         }
         do {
@@ -80,7 +102,7 @@ public struct LibriVoxAPI: Sendable {
         let trimmedId = bookId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty,
               let encodedId = trimmedId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/id/\(encodedId)/extended/1/format/json") else {
+              let url = URL(string: "\(baseURL)/id/\(encodedId)/extended/1/coverart/1/format/json") else {
             throw LibriVoxAPIError.invalidURL
         }
 
@@ -93,6 +115,7 @@ public struct LibriVoxAPI: Sendable {
     private func performGET(url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        request.timeoutInterval = 30
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
 
         let data: Data
@@ -100,6 +123,10 @@ public struct LibriVoxAPI: Sendable {
 
         do {
             (data, response) = try await httpClient.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw LibriVoxAPIError.networkError(error.localizedDescription)
         }
@@ -138,7 +165,9 @@ public struct LibriVoxAPI: Sendable {
                 return []
             }
 
-            return try JSONDecoder().decode([Book].self, from: normalizedData)
+            let books = try JSONDecoder().decode([Book].self, from: normalizedData)
+            CoverCache.shared.register(books.map { (id: $0.id, thumbnail: $0.thumbnailURL, full: $0.coverURL) })
+            return books
         } catch let error as LibriVoxAPIError {
             throw error
         } catch {
@@ -169,7 +198,9 @@ public struct LibriVoxAPI: Sendable {
             }
 
             let bookData = try JSONSerialization.data(withJSONObject: validBook)
-            return try JSONDecoder().decode(BookDetail.self, from: bookData)
+            let detail = try JSONDecoder().decode(BookDetail.self, from: bookData)
+            CoverCache.shared.register([(id: detail.id, thumbnail: detail.thumbnailURL, full: detail.coverURL)])
+            return detail
         } catch let error as LibriVoxAPIError {
             throw error
         } catch {

@@ -37,7 +37,7 @@ enum Theme {
 
     static func formatTime(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0:00" }
-        let total = Int(seconds)
+        let total = Int(min(seconds, 359_999))
         let h = total / 3600
         let m = (total % 3600) / 60
         let s = total % 60
@@ -73,9 +73,9 @@ struct BookCoverView: View {
     let title: String
     var width: CGFloat = 110
 
-    var body: some View {
+    private var placeholder: some View {
         let colors: [Color] = Theme.coverColors(for: bookId)
-        ZStack(alignment: .bottomLeading) {
+        return ZStack(alignment: .bottomLeading) {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             Image(systemName: "waveform")
                 .font(.system(size: width * 0.5, weight: .bold))
@@ -87,6 +87,23 @@ struct BookCoverView: View {
                 .lineLimit(4)
                 .multilineTextAlignment(.leading)
                 .padding(8)
+        }
+    }
+
+    var body: some View {
+        let url: URL? = CoverCache.shared.url(for: bookId, preferFull: width >= 100)
+        Group {
+            if let url {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        placeholder
+                    }
+                }
+            } else {
+                placeholder
+            }
         }
         .frame(width: width, height: width * 1.45)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

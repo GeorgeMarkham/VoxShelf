@@ -111,7 +111,12 @@ private struct DetailActions: View {
     @Environment(AppEnvironment.self) private var env
     let detail: BookDetail
 
+    private var isCurrentBook: Bool {
+        env.player.currentBook?.id == detail.id && env.player.isPlaying
+    }
+
     private var playLabel: String {
+        if isCurrentBook { return "Now Playing" }
         _ = env.library.revision
         if let saved = env.library.progress(for: detail.id) {
             return "Resume Chapter \(saved.sectionIndex + 1) • \(Theme.formatTime(saved.elapsedSeconds))"
@@ -122,9 +127,13 @@ private struct DetailActions: View {
     var body: some View {
         VStack(spacing: 12) {
             Button {
-                env.player.resume(book: detail)
+                if isCurrentBook {
+                    env.isNowPlayingPresented = true
+                } else {
+                    env.player.resume(book: detail)
+                }
             } label: {
-                Label(playLabel, systemImage: "play.fill")
+                Label(playLabel, systemImage: isCurrentBook ? "waveform" : "play.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -200,10 +209,11 @@ private struct ChapterList: View {
     let detail: BookDetail
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let downloaded: Set<Int> = env.downloads.downloadedIndexes(bookId: detail.id)
+        LazyVStack(alignment: .leading, spacing: 8) {
             Text("Chapters").font(.headline)
             ForEach(Array(detail.sections.enumerated()), id: \.offset) { index, section in
-                ChapterRow(detail: detail, index: index, section: section)
+                ChapterRow(detail: detail, index: index, section: section, offline: downloaded.contains(index))
             }
         }
     }
@@ -214,10 +224,10 @@ private struct ChapterRow: View {
     let detail: BookDetail
     let index: Int
     let section: ChapterSection
+    let offline: Bool
 
     var body: some View {
         let isCurrent: Bool = env.player.currentBook?.id == detail.id && env.player.sectionIndex == index
-        let offline: Bool = env.downloads.isChapterDownloaded(bookId: detail.id, sectionIndex: index)
         Button {
             env.player.play(book: detail, sectionIndex: index)
         } label: {

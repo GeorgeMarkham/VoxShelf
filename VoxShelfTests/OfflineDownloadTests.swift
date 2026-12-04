@@ -8,6 +8,7 @@ final class MockAudioPlayer: AudioPlayerProtocol {
     var onItemEnded: (() -> Void)?
     var onExternalPause: (() -> Void)?
     var onExternalPlay: (() -> Void)?
+    var onFailure: (() -> Void)?
     var loadedURL: URL?
     var loadedStart: Double = 0
     var seeks: [Double] = []
@@ -63,6 +64,10 @@ struct OfflineDownloadTests {
 
         service.deleteDownload(bookId: detail.id)
         #expect(store.downloadedChapters(for: detail.id).isEmpty)
+        for _ in 0..<100 {
+            if !FileManager.default.fileExists(atPath: path) { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
