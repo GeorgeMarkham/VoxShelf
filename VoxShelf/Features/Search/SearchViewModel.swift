@@ -13,7 +13,16 @@ final class SearchViewModel {
 
     var availableLanguages: [String] {
         let found: [String] = results.compactMap { $0.language?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return Array(Set(found + Self.commonLanguages)).sorted()
+        // The selected language goes first so it always stays in the list, even if new results lack it.
+        var candidates: [String] = []
+        if let selected = selectedLanguage { candidates.append(selected) }
+        candidates += found + Self.commonLanguages
+        var seen = Set<String>()
+        var unique: [String] = []
+        for name in candidates where seen.insert(name.lowercased()).inserted {
+            unique.append(name)
+        }
+        return unique.sorted()
     }
 
     var activeFilterCount: Int {
@@ -23,7 +32,7 @@ final class SearchViewModel {
     var filteredResults: [Book] {
         results.filter { book in
             guard let lang = selectedLanguage else { return true }
-            return (book.language ?? "").trimmingCharacters(in: .whitespaces) == lang
+            return (book.language ?? "").trimmingCharacters(in: .whitespaces).lowercased() == lang.lowercased()
         }
     }
 

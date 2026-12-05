@@ -24,10 +24,10 @@ struct SearchViewModelTests {
 
     private static let filterJSON = """
     {"books":[
-    {"id":"1","title":"Short English","totaltime":"1:30:00","language":"English"},
-    {"id":"2","title":"Medium French","totaltime":"5:00:00","language":"French"},
-    {"id":"3","title":"Long English","totaltime":"12:15:00","language":"English"},
-    {"id":"4","title":"Unknown Length","language":"German"}]}
+    {"id":"1","title":"English One","language":"English"},
+    {"id":"2","title":"French One","language":"French"},
+    {"id":"3","title":"English Two","language":"english"},
+    {"id":"4","title":"Esperanto One","language":"Esperanto"}]}
     """
 
     private func loadedModel() async -> SearchViewModel {
@@ -47,8 +47,17 @@ struct SearchViewModelTests {
         let model = await loadedModel()
         let languages: [String] = model.availableLanguages
         #expect(languages == Array(Set(languages)).sorted())
-        #expect(languages.contains("German"))
+        #expect(languages.contains("Esperanto"))
         #expect(languages.contains("Spanish"))
+        #expect(languages.filter { $0.lowercased() == "english" }.count == 1)
+    }
+
+    @Test func selectedLanguageStaysAvailableAfterNewResults() async {
+        let model = await loadedModel()
+        model.selectedLanguage = "Esperanto"
+        model.query = "other"
+        await model.search()
+        #expect(model.availableLanguages.contains("Esperanto"))
     }
 
     @Test func languageFilterMatchesOnlyThatLanguage() async {

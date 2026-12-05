@@ -10,7 +10,7 @@ final class SearchFilterUITests: XCTestCase {
         app.launchArguments = ["-UITestingStubMode"]
         app.launch()
         app.tabBars.buttons["Search"].tap()
-        let field = app.searchFields.firstMatch
+        let field = app.textFields["Title or author"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("Dickens")
@@ -24,10 +24,14 @@ final class SearchFilterUITests: XCTestCase {
         filter.tap()
     }
 
+    private func menuItem(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: name).firstMatch
+    }
+
     func testNonMatchingLanguageHidesResultAndResetRestores() throws {
         let app = searchForDickens()
         openFilterMenu(app)
-        let french = app.buttons["French"]
+        let french = menuItem(app, "French")
         XCTAssertTrue(french.waitForExistence(timeout: 5))
         french.tap()
 
@@ -43,7 +47,7 @@ final class SearchFilterUITests: XCTestCase {
     func testMatchingLanguageKeepsResult() throws {
         let app = searchForDickens()
         openFilterMenu(app)
-        let english = app.buttons["English"]
+        let english = menuItem(app, "English")
         XCTAssertTrue(english.waitForExistence(timeout: 5))
         english.tap()
         XCTAssertTrue(app.buttons["book_row_1"].waitForExistence(timeout: 5))
