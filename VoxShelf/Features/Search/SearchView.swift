@@ -32,6 +32,11 @@ private struct SearchContent: View {
 
     var body: some View {
         ResultsArea(model: model)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    FilterMenu(model: model)
+                }
+            }
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -46,6 +51,35 @@ private struct SearchContent: View {
     }
 }
 
+private struct FilterMenu: View {
+    @Bindable var model: SearchViewModel
+
+    var body: some View {
+        Menu {
+            Picker("Language", selection: $model.selectedLanguage) {
+                Text("All languages").tag(String?.none)
+                ForEach(model.availableLanguages, id: \.self) { lang in
+                    Text(lang).tag(String?.some(lang))
+                }
+            }
+            Picker("Length", selection: $model.lengthFilter) {
+                ForEach(LengthFilter.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            if model.activeFilterCount > 0 {
+                Button("Reset Filters", role: .destructive) { model.resetFilters() }
+            }
+        } label: {
+            Image(systemName: model.activeFilterCount > 0
+                  ? "line.3.horizontal.decrease.circle.fill"
+                  : "line.3.horizontal.decrease.circle")
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Filter")
+    }
+}
+
 private struct ResultsArea: View {
     var model: SearchViewModel
 
@@ -57,19 +91,22 @@ private struct ResultsArea: View {
             StatusView(symbol: "wifi.exclamationmark", text: message, actionTitle: "Try Again") {
                 Task { await model.search() }
             }
-        } else if model.results.isEmpty {
+        } else if model.filteredResults.isEmpty {
+            let filtered: Bool = !model.results.isEmpty
             StatusView(
                 symbol: model.hasSearched ? "book.closed" : "text.book.closed",
-                text: model.hasSearched
-                    ? "No audiobooks matched your search."
-                    : "Search public domain audiobooks by title.",
-                actionTitle: nil,
-                action: {}
+                text: filtered
+                    ? "No results match your filters."
+                    : (model.hasSearched
+                        ? "No audiobooks matched your search."
+                        : "Search public domain audiobooks by title."),
+                actionTitle: filtered ? "Reset Filters" : nil,
+                action: { model.resetFilters() }
             )
         } else {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(model.results) { book in
+                    ForEach(model.filteredResults) { book in
                         BookRow(book: book)
                     }
                 }
