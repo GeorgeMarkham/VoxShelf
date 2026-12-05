@@ -1,55 +1,34 @@
 import Foundation
 import Observation
 
-enum LengthFilter: String, CaseIterable, Identifiable {
-    case any = "Any length"
-    case short = "Under 3 hours"
-    case medium = "3–10 hours"
-    case long = "Over 10 hours"
-
-    var id: String { rawValue }
-
-    func matches(_ time: String?) -> Bool {
-        if self == .any { return true }
-        guard let time else { return false }
-        let parts: [Int] = time.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 3 else { return false }
-        let hours: Double = Double(parts[0]) + Double(parts[1]) / 60.0
-        switch self {
-        case .any: return true
-        case .short: return hours < 3
-        case .medium: return hours >= 3 && hours <= 10
-        case .long: return hours > 10
-        }
-    }
-}
-
 @MainActor @Observable
 final class SearchViewModel {
     var query: String = ""
     var selectedLanguage: String?
-    var lengthFilter: LengthFilter = .any
+
+    private static let commonLanguages: [String] = [
+        "English", "French", "German", "Spanish", "Italian", "Portuguese", "Dutch",
+        "Russian", "Chinese", "Japanese", "Latin", "Polish", "Swedish"
+    ]
 
     var availableLanguages: [String] {
-        let all: [String] = results.compactMap { $0.language?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return Array(Set(all)).sorted()
+        let found: [String] = results.compactMap { $0.language?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return Array(Set(found + Self.commonLanguages)).sorted()
     }
 
     var activeFilterCount: Int {
-        (selectedLanguage == nil ? 0 : 1) + (lengthFilter == .any ? 0 : 1)
+        selectedLanguage == nil ? 0 : 1
     }
 
     var filteredResults: [Book] {
         results.filter { book in
-            if let lang = selectedLanguage,
-               (book.language ?? "").trimmingCharacters(in: .whitespaces) != lang { return false }
-            return lengthFilter.matches(book.totalTime)
+            guard let lang = selectedLanguage else { return true }
+            return (book.language ?? "").trimmingCharacters(in: .whitespaces) == lang
         }
     }
 
     func resetFilters() {
         selectedLanguage = nil
-        lengthFilter = .any
     }
     private(set) var results: [Book] = []
     private(set) var isLoading: Bool = false

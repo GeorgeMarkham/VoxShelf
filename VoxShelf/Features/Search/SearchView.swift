@@ -62,11 +62,6 @@ private struct FilterMenu: View {
                     Text(lang).tag(String?.some(lang))
                 }
             }
-            Picker("Length", selection: $model.lengthFilter) {
-                ForEach(LengthFilter.allCases) { option in
-                    Text(option.rawValue).tag(option)
-                }
-            }
             if model.activeFilterCount > 0 {
                 Button("Reset Filters", role: .destructive) { model.resetFilters() }
             }

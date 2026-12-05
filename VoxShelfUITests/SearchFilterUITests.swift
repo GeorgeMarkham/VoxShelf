@@ -24,12 +24,12 @@ final class SearchFilterUITests: XCTestCase {
         filter.tap()
     }
 
-    func testLengthFilterHidesNonMatchingAndResetRestores() throws {
+    func testNonMatchingLanguageHidesResultAndResetRestores() throws {
         let app = searchForDickens()
         openFilterMenu(app)
-        let under3 = app.buttons["Under 3 hours"]
-        XCTAssertTrue(under3.waitForExistence(timeout: 5))
-        under3.tap()
+        let french = app.buttons["French"]
+        XCTAssertTrue(french.waitForExistence(timeout: 5))
+        french.tap()
 
         XCTAssertTrue(app.staticTexts["No results match your filters."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["book_row_1"].exists)
@@ -46,15 +46,6 @@ final class SearchFilterUITests: XCTestCase {
         let english = app.buttons["English"]
         XCTAssertTrue(english.waitForExistence(timeout: 5))
         english.tap()
-        XCTAssertTrue(app.buttons["book_row_1"].waitForExistence(timeout: 5))
-    }
-
-    func testMatchingLengthKeepsResult() throws {
-        let app = searchForDickens()
-        openFilterMenu(app)
-        let over10 = app.buttons["Over 10 hours"]
-        XCTAssertTrue(over10.waitForExistence(timeout: 5))
-        over10.tap()
         XCTAssertTrue(app.buttons["book_row_1"].waitForExistence(timeout: 5))
     }
 }
