@@ -11,7 +11,7 @@ struct HomeView: View {
 
         BookSplitView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                LazyVStack(alignment: .leading, spacing: 28) {
                     if let current {
                         NowListeningCard(record: current)
                     }
@@ -20,6 +20,8 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
+                .padding(.bottom, env.player.isPlaying ? 76 : 16) // 64 + 12
+                .animation(.interactiveSpring, value: env.player.isPlaying)
             }
             .background(AppBackground())
             .navigationTitle("VoxShelf")
