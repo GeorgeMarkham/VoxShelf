@@ -36,6 +36,8 @@ struct NowPlayingView: View {
                             SpeedButton()
                         }
                         .padding(24)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
                     }
                 } else {
                     ContentUnavailableView("Nothing Playing", systemImage: "headphones")

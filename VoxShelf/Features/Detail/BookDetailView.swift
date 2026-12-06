@@ -32,6 +32,8 @@ struct BookDetailView: View {
                 }
             }
             .padding(20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .background(AppBackground())
         .navigationBarTitleDisplayMode(.inline)
@@ -39,6 +41,7 @@ struct BookDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 BookmarkButton(book: book)
             }
+            .visibilityPriority(.high)
         }
         .task {
             if model == nil {
