@@ -87,7 +87,7 @@ public struct LibriVoxAPI: Sendable {
 
     private func searchField(_ field: String, value: String) async throws -> [Book] {
         guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/coverart/1/format/json") else {
+              let url = URL(string: "\(baseURL)/\(field)/\(encoded)/coverart/1/limit/500/format/json") else {
             throw LibriVoxAPIError.invalidURL
         }
         do {

@@ -31,23 +31,52 @@ private struct SearchContent: View {
     @Bindable var model: SearchViewModel
 
     var body: some View {
-        ResultsArea(model: model)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    FilterMenu(model: model)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                SearchField(text: $model.query)
+                FilterMenu(model: model)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            ResultsArea(model: model)
+        }
+        .onSubmit { Task { await model.search() } }
+        .task(id: model.query) {
+            let current = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if current == model.lastSearchedQuery { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            if Task.isCancelled { return }
+            await model.search()
+        }
+    }
+}
+
+private struct SearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Title or author", text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
+                .accessibilityLabel("Clear search")
             }
-            .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .onSubmit(of: .search) { Task { await model.search() } }
-            .task(id: model.query) {
-                let current = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                if current == model.lastSearchedQuery { return }
-                try? await Task.sleep(for: .milliseconds(400))
-                if Task.isCancelled { return }
-                await model.search()
-            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .frame(minHeight: 44)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -60,11 +89,6 @@ private struct FilterMenu: View {
                 Text("All languages").tag(String?.none)
                 ForEach(model.availableLanguages, id: \.self) { lang in
                     Text(lang).tag(String?.some(lang))
-                }
-            }
-            Picker("Length", selection: $model.lengthFilter) {
-                ForEach(LengthFilter.allCases) { option in
-                    Text(option.rawValue).tag(option)
                 }
             }
             if model.activeFilterCount > 0 {
@@ -113,6 +137,7 @@ private struct ResultsArea: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 }
