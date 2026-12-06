@@ -5,7 +5,7 @@ struct SearchView: View {
     @State private var model: SearchViewModel?
 
     var body: some View {
-        NavigationStack {
+        BookSplitView {
             Group {
                 if let model {
                     SearchContent(model: model)
@@ -15,9 +15,6 @@ struct SearchView: View {
             }
             .background(AppBackground())
             .navigationTitle("Search")
-            .navigationDestination(for: Book.self) { book in
-                BookDetailView(book: book)
-            }
         }
         .task {
             if model == nil {
@@ -170,6 +167,7 @@ private struct StatusView: View {
 
 private struct BookRow: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.openBook) private var openBook
     let book: Book
 
     var body: some View {
@@ -177,7 +175,9 @@ private struct BookRow: View {
             if case .downloaded = env.downloads.state(for: book.id) { return true }
             return false
         }()
-        NavigationLink(value: book) {
+        Button {
+            openBook(book)
+        } label: {
             HStack(spacing: 14) {
                 BookCoverView(bookId: book.id, title: book.title, width: 52)
                 VStack(alignment: .leading, spacing: 4) {

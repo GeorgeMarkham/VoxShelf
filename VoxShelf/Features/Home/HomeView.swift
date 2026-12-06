@@ -9,9 +9,9 @@ struct HomeView: View {
         let saved: [SavedBookRecord] = env.library.savedBooks()
         let recents: [PlaybackProgressRecord] = env.library.recentProgress(limit: 12)
 
-        NavigationStack {
+        BookSplitView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                LazyVStack(alignment: .leading, spacing: 28) {
                     if let current {
                         NowListeningCard(record: current)
                     }
@@ -20,12 +20,11 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
+                .padding(.bottom, env.player.isPlaying ? 76 : 16) // 64 + 12
+                .animation(.interactiveSpring, value: env.player.isPlaying)
             }
             .background(AppBackground())
             .navigationTitle("VoxShelf")
-            .navigationDestination(for: Book.self) { book in
-                BookDetailView(book: book)
-            }
         }
     }
 }
@@ -118,15 +117,18 @@ private struct BookshelfSection: View {
 }
 
 private struct ShelfBookButton: View {
+    @Environment(\.openBook) private var openBook
     let record: SavedBookRecord
 
     var body: some View {
-        NavigationLink(value: Book(
-            storedId: record.bookId,
-            title: record.title,
-            authorsSummary: record.authorsSummary,
-            totalTime: record.totalTime
-        )) {
+        Button {
+            openBook(Book(
+                storedId: record.bookId,
+                title: record.title,
+                authorsSummary: record.authorsSummary,
+                totalTime: record.totalTime
+            ))
+        } label: {
             BookCoverView(bookId: record.bookId, title: record.title, width: 100)
                 .frame(minWidth: 44, minHeight: 44)
         }
@@ -184,14 +186,17 @@ private struct RecentlyPlayedSection: View {
 }
 
 private struct RecentRow: View {
+    @Environment(\.openBook) private var openBook
     let record: PlaybackProgressRecord
 
     var body: some View {
-        NavigationLink(value: Book(
-            storedId: record.bookId,
-            title: record.bookTitle,
-            authorsSummary: record.authorsSummary
-        )) {
+        Button {
+            openBook(Book(
+                storedId: record.bookId,
+                title: record.bookTitle,
+                authorsSummary: record.authorsSummary
+            ))
+        } label: {
             HStack(spacing: 14) {
                 BookCoverView(bookId: record.bookId, title: record.bookTitle, width: 44)
                 VStack(alignment: .leading, spacing: 4) {
