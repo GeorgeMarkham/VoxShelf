@@ -37,10 +37,16 @@ struct NowPlayingView: View {
                 if let book = player.currentBook, let section = player.currentSection {
                     GeometryReader { geo in
                         let compactSpacing = min(max(geo.size.height * 0.018, 6), 12)
-                        let coverWidth = max(min(geo.size.width - 48, geo.size.height - 390, 240), 64)
+                        let isCompact: Bool = geo.size.height < 600
+                        let controlsHeight: CGFloat = isCompact ? 300 : 390
+                        let widthLimit: CGFloat = geo.size.width - 48
+                        let heightLimit: CGFloat = geo.size.height - controlsHeight
+                        let coverWidth: CGFloat = min(min(widthLimit, heightLimit), 240)
                         VStack(spacing: compactSpacing) {
-                            BookCoverView(bookId: book.id, title: book.title, width: coverWidth)
-                                .padding(.top, 4)
+                            if coverWidth >= 80 {
+                                BookCoverView(bookId: book.id, title: book.title, width: coverWidth)
+                                    .padding(.top, 4)
+                            }
                             VStack(spacing: 5) {
                                 Text(book.title)
                                     .font(.system(.title2, design: .serif, weight: .bold))
@@ -52,12 +58,14 @@ struct NowPlayingView: View {
                                     .foregroundStyle(Theme.accent)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
-                                Label(
-                                    player.isPlayingOffline ? "Playing offline" : "Streaming",
-                                    systemImage: player.isPlayingOffline ? "arrow.down.circle.fill" : "wifi"
-                                )
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                if !isCompact {
+                                    Label(
+                                        player.isPlayingOffline ? "Playing offline" : "Streaming",
+                                        systemImage: player.isPlayingOffline ? "arrow.down.circle.fill" : "wifi"
+                                    )
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
                             }
                             Spacer(minLength: 0)
                             scrubber
@@ -69,13 +77,15 @@ struct NowPlayingView: View {
                                     .accessibilityLabel("Playback destination")
                                     .accessibilityIdentifier("now_playing_route_picker")
                             }
-                            HStack(spacing: 10) {
-                                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                                SystemVolumeSlider()
-                                    .frame(height: 44)
-                                    .accessibilityLabel("Volume")
-                                    .accessibilityIdentifier("now_playing_volume")
-                                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                            if !isCompact {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                                    SystemVolumeSlider()
+                                        .frame(height: 44)
+                                        .accessibilityLabel("Volume")
+                                        .accessibilityIdentifier("now_playing_volume")
+                                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .padding(.horizontal, 24)
