@@ -2,12 +2,11 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var env
+    @State private var recents: [ProgressSnapshot] = []
+    @State private var saved: [SavedBookSnapshot] = []
 
     var body: some View {
-        let _ = env.library.revision
-        let current: PlaybackProgressRecord? = env.library.mostRecentProgress()
-        let saved: [SavedBookRecord] = env.library.savedBooks()
-        let recents: [PlaybackProgressRecord] = env.library.recentProgress(limit: 12)
+        let current: ProgressSnapshot? = recents.first
 
         BookSplitView {
             ScrollView {
@@ -26,6 +25,16 @@ struct HomeView: View {
             .background(AppBackground())
             .navigationTitle("VoxShelf")
         }
+        .task {
+            recents = await env.library.recentProgress(limit: 12)
+            saved = await env.library.savedBooks()
+        }
+        .onChange(of: env.library.revision) {
+            Task {
+                recents = await env.library.recentProgress(limit: 12)
+                saved = await env.library.savedBooks()
+            }
+        }
     }
 }
 
@@ -33,7 +42,7 @@ struct HomeView: View {
 
 private struct NowListeningCard: View {
     @Environment(AppEnvironment.self) private var env
-    let record: PlaybackProgressRecord
+    let record: ProgressSnapshot
 
     private var isActive: Bool { env.player.currentBook?.id == record.bookId }
     private var isPlaying: Bool { isActive && env.player.isPlaying }
@@ -60,13 +69,13 @@ private struct NowListeningCard: View {
                         .accessibilityValue("\(Int(record.progressFraction * 100)) percent")
                 }
             }
-            Button {
-                if isActive {
-                    env.player.togglePlayPause()
-                } else {
-                    env.resume(bookId: record.bookId)
-                }
-            } label: {
+                    Button {
+                        if isActive {
+                            env.player.togglePlayPause()
+                        } else {
+                            env.resume(bookId: record.bookId)
+                        }
+                    } label: {
                 Label(isPlaying ? "Pause" : "Resume", systemImage: isPlaying ? "pause.fill" : "play.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -84,7 +93,7 @@ private struct NowListeningCard: View {
 // MARK: - Bookshelf
 
 private struct BookshelfSection: View {
-    let saved: [SavedBookRecord]
+    let saved: [SavedBookSnapshot]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -118,7 +127,7 @@ private struct BookshelfSection: View {
 
 private struct ShelfBookButton: View {
     @Environment(\.openBook) private var openBook
-    let record: SavedBookRecord
+    let record: SavedBookSnapshot
 
     var body: some View {
         Button {
@@ -159,7 +168,7 @@ private struct EmptyShelfView: View {
 // MARK: - Recently played
 
 private struct RecentlyPlayedSection: View {
-    let records: [PlaybackProgressRecord]
+    let records: [ProgressSnapshot]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -187,7 +196,7 @@ private struct RecentlyPlayedSection: View {
 
 private struct RecentRow: View {
     @Environment(\.openBook) private var openBook
-    let record: PlaybackProgressRecord
+    let record: ProgressSnapshot
 
     var body: some View {
         Button {

@@ -17,10 +17,15 @@ final class CatalogService {
             return try await api.fetchBookDetails(for: bookId)
         } catch {
             if let data = await files.readDetail(bookId: bookId),
-               let cached = try? JSONDecoder().decode(BookDetail.self, from: data) {
+               let cached = await Self.decodeDetail(data) {
                 return cached
             }
             throw error
         }
+    }
+
+    @concurrent
+    private static func decodeDetail(_ data: Data) async -> BookDetail? {
+        try? JSONDecoder().decode(BookDetail.self, from: data)
     }
 }

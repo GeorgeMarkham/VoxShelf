@@ -16,6 +16,7 @@ public struct LibriVoxAPI: Sendable {
     }
 
     /// Searches by title prefix and by author last name (per word), merging results.
+    @concurrent
     public func searchBooks(matching query: String) async throws -> [Book] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LibriVoxAPIError.invalidURL }
@@ -85,6 +86,7 @@ public struct LibriVoxAPI: Sendable {
         return merged
     }
 
+    @concurrent
     private func searchField(_ field: String, value: String) async throws -> [Book] {
         guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "\(baseURL)/\(field)/\(encoded)/coverart/1/limit/500/format/json") else {
@@ -98,6 +100,7 @@ public struct LibriVoxAPI: Sendable {
         }
     }
 
+    @concurrent
     public func fetchBookDetails(for bookId: String) async throws -> BookDetail {
         let trimmedId = bookId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty,

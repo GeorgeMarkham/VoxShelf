@@ -7,6 +7,7 @@ nonisolated public protocol FileDownloadClientProtocol: Sendable {
 nonisolated public struct URLSessionFileDownloadClient: FileDownloadClientProtocol {
     public init() {}
 
+    @concurrent
     public func downloadFile(from remoteURL: URL) async throws -> URL {
         let (tempURL, response) = try await URLSession.shared.download(from: remoteURL)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {

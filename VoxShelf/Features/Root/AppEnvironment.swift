@@ -30,7 +30,7 @@ final class AppEnvironment {
         Task { @MainActor in
             do {
                 let detail = try await catalog.details(for: bookId)
-                player.resume(book: detail)
+                await player.resume(book: detail)
             } catch is CancellationError {
                 return
             } catch {

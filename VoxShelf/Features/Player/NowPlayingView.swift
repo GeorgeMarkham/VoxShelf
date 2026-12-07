@@ -1,4 +1,27 @@
 import SwiftUI
+import AVKit
+import MediaPlayer
+
+private struct RoutePickerButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.activeTintColor = UIColor.tintColor
+        view.tintColor = UIColor.label
+        return view
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+}
 
 struct NowPlayingView: View {
     @Environment(AppEnvironment.self) private var env
@@ -12,18 +35,22 @@ struct NowPlayingView: View {
             ZStack {
                 AppBackground()
                 if let book = player.currentBook, let section = player.currentSection {
-                    ScrollView {
-                        VStack(spacing: 24) {
-                            BookCoverView(bookId: book.id, title: book.title, width: 180)
+                    GeometryReader { geo in
+                        let coverWidth: CGFloat = max(min(geo.size.width - 96, geo.size.height * 0.34, 260), 100)
+                        VStack(spacing: 12) {
+                            BookCoverView(bookId: book.id, title: book.title, width: coverWidth)
                                 .padding(.top, 8)
                             VStack(spacing: 6) {
                                 Text(book.title)
                                     .font(.system(.title2, design: .serif, weight: .bold))
                                     .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
                                 Text(section.title)
                                     .font(.headline)
                                     .foregroundStyle(Theme.accent)
                                     .multilineTextAlignment(.center)
+                                    .lineLimit(2)
                                 Label(
                                     player.isPlayingOffline ? "Playing offline" : "Streaming",
                                     systemImage: player.isPlayingOffline ? "arrow.down.circle.fill" : "wifi"
@@ -31,13 +58,30 @@ struct NowPlayingView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             }
+                            Spacer(minLength: 4)
                             scrubber
                             transport
-                            SpeedButton()
+                            HStack(spacing: 16) {
+                                SpeedButton()
+                                RoutePickerButton()
+                                    .frame(width: 44, height: 44)
+                                    .accessibilityLabel("Playback destination")
+                                    .accessibilityIdentifier("now_playing_route_picker")
+                            }
+                            HStack(spacing: 10) {
+                                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                                SystemVolumeSlider()
+                                    .frame(height: 44)
+                                    .accessibilityLabel("Volume")
+                                    .accessibilityIdentifier("now_playing_volume")
+                                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        .padding(24)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 12)
                         .frame(maxWidth: 560)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
                     ContentUnavailableView("Nothing Playing", systemImage: "headphones")

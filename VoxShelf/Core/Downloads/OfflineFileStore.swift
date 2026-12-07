@@ -36,6 +36,18 @@ actor OfflineFileStore {
         return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
     }
 
+    func discard(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func existingChapterIndexes(paths: [Int: String]) -> Set<Int> {
+        let manager = FileManager.default
+        return Set(paths.compactMap { index, relativePath in
+            let url = root.appendingPathComponent(relativePath)
+            return manager.fileExists(atPath: url.path) ? index : nil
+        })
+    }
+
     func removeBook(bookId: String) {
         try? FileManager.default.removeItem(at: OfflineStorage.bookDirectory(root: root, bookId: bookId))
     }

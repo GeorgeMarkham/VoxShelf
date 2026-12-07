@@ -6,7 +6,6 @@ final class OfflineDownloadService {
     @ObservationIgnored let storageRoot: URL
     @ObservationIgnored private let client: FileDownloadClientProtocol
     @ObservationIgnored private let library: LibraryStore
-    @ObservationIgnored private let fileManager: FileManager
     @ObservationIgnored private let files: OfflineFileStore
     private static let countsKey = "VoxShelf.expectedChapterCounts"
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
@@ -16,13 +15,11 @@ final class OfflineDownloadService {
     init(
         storageRoot: URL,
         client: FileDownloadClientProtocol,
-        library: LibraryStore,
-        fileManager: FileManager = .default
+        library: LibraryStore
     ) {
         self.storageRoot = storageRoot
         self.client = client
         self.library = library
-        self.fileManager = fileManager
         self.files = OfflineFileStore(root: storageRoot)
     }
 
@@ -37,33 +34,30 @@ final class OfflineDownloadService {
         UserDefaults.standard.set(counts, forKey: countsKey)
     }
 
-    func state(for bookId: String) -> DownloadState {
+    func state(for bookId: String) async -> DownloadState {
         if let current = states[bookId] { return current }
-        _ = library.revision
-        let records = library.downloadedChapters(for: bookId)
+        let records = await library.downloadedChapters(for: bookId)
         guard !records.isEmpty else { return .notDownloaded }
         if let expected = Self.expectedCount(for: bookId), records.count < expected {
             return .notDownloaded
         }
+        let paths = Dictionary(uniqueKeysWithValues: records.map { ($0.sectionIndex, $0.relativeFilePath) })
+        let existing = await files.existingChapterIndexes(paths: paths)
+        guard existing.count == records.count else { return .notDownloaded }
         let bytes = records.reduce(Int64(0)) { $0 + $1.fileBytes }
         return .downloaded(chapterCount: records.count, totalBytes: bytes)
     }
 
-    func isChapterDownloaded(bookId: String, sectionIndex: Int) -> Bool {
-        _ = library.revision
-        guard let record = library.downloadedChapter(bookId: bookId, sectionIndex: sectionIndex) else { return false }
-        return fileManager.fileExists(atPath: storageRoot.appendingPathComponent(record.relativeFilePath).path)
+    func isChapterDownloaded(bookId: String, sectionIndex: Int) async -> Bool {
+        guard let record = await library.downloadedChapter(bookId: bookId, sectionIndex: sectionIndex) else { return false }
+        return await files.existingChapterIndexes(paths: [sectionIndex: record.relativeFilePath]).contains(sectionIndex)
     }
 
-    /// One fetch for the whole book instead of one per chapter row.
-    func downloadedIndexes(bookId: String) -> Set<Int> {
-        _ = library.revision
-        var result = Set<Int>()
-        for record in library.downloadedChapters(for: bookId) {
-            let path = storageRoot.appendingPathComponent(record.relativeFilePath).path
-            if fileManager.fileExists(atPath: path) { result.insert(record.sectionIndex) }
-        }
-        return result
+    /// One async database fetch and one off-main disk check for all chapter rows.
+    func downloadedIndexes(bookId: String) async -> Set<Int> {
+        let records = await library.downloadedChapters(for: bookId)
+        let paths = Dictionary(uniqueKeysWithValues: records.map { ($0.sectionIndex, $0.relativeFilePath) })
+        return await files.existingChapterIndexes(paths: paths)
     }
 
     func downloadBook(_ detail: BookDetail) {
@@ -83,11 +77,19 @@ final class OfflineDownloadService {
 
     func deleteDownload(bookId: String) {
         cancelDownload(bookId: bookId)
-        library.removeDownloadedChapters(for: bookId)
         Self.setExpectedCount(nil, for: bookId)
         states[bookId] = .notDownloaded
-        let store = files
-        Task { await store.removeBook(bookId: bookId) }
+        let library = library
+        let files = files
+        Task { @MainActor in
+            await library.removeDownloadedChapters(for: bookId)
+            await files.removeBook(bookId: bookId)
+        }
+    }
+
+    @concurrent
+    private static func encodeDetail(_ detail: BookDetail) async -> Data? {
+        try? JSONEncoder().encode(detail)
     }
 
     private func run(_ detail: BookDetail) async {
@@ -104,7 +106,7 @@ final class OfflineDownloadService {
 
         Self.setExpectedCount(chapters.count, for: bookId)
         await files.prepareDirectory(bookId: bookId)
-        if let data = try? JSONEncoder().encode(detail) {
+        if let data = await Self.encodeDetail(detail) {
             await files.writeDetail(data, bookId: bookId)
         }
 
@@ -112,17 +114,18 @@ final class OfflineDownloadService {
             let index = entry.0
             let remote = entry.1
             if Task.isCancelled { return }
-            if !isChapterDownloaded(bookId: bookId, sectionIndex: index) {
+            if !(await isChapterDownloaded(bookId: bookId, sectionIndex: index)) {
                 do {
                     let temp = try await client.downloadFile(from: remote)
                     if Task.isCancelled {
-                        try? fileManager.removeItem(at: temp)
+                        let store = files
+                        Task { await store.discard(temp) }
                         return
                     }
                     let relative = OfflineStorage.relativePath(bookId: bookId, sectionIndex: index)
                     let size = try await files.install(temp: temp, bookId: bookId, sectionIndex: index)
                     if Task.isCancelled { return }
-                    library.recordDownloadedChapter(
+                    await library.recordDownloadedChapter(
                         bookId: bookId,
                         bookTitle: detail.title,
                         sectionIndex: index,

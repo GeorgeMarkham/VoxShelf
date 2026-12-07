@@ -55,14 +55,27 @@ struct BookDetailView: View {
 private struct BookmarkButton: View {
     @Environment(AppEnvironment.self) private var env
     let book: Book
+    @State private var saved = false
 
     var body: some View {
-        let _ = env.library.revision
-        let saved: Bool = env.library.isBookmarked(bookId: book.id)
         Button {
-            env.library.toggleBookmark(for: book)
+            Task {
+                await env.library.toggleBookmark(
+                    bookId: book.id,
+                    title: book.title,
+                    authorsSummary: book.authorSummary,
+                    totalTime: book.totalTime
+                )
+                saved = await env.library.isBookmarked(bookId: book.id)
+            }
         } label: {
             Label(saved ? "Saved" : "Save", systemImage: saved ? "bookmark.fill" : "bookmark")
+        }
+        .task {
+            saved = await env.library.isBookmarked(bookId: book.id)
+        }
+        .onChange(of: env.library.revision) {
+            Task { saved = await env.library.isBookmarked(bookId: book.id) }
         }
         .sensoryFeedback(.success, trigger: saved)
         .accessibilityIdentifier("bookmark_toggle_button")
@@ -113,6 +126,7 @@ private struct DetailSynopsis: View {
 private struct DetailActions: View {
     @Environment(AppEnvironment.self) private var env
     let detail: BookDetail
+    @State private var savedProgress: ProgressSnapshot?
 
     private var isCurrentBook: Bool {
         env.player.currentBook?.id == detail.id && env.player.isPlaying
@@ -120,8 +134,7 @@ private struct DetailActions: View {
 
     private var playLabel: String {
         if isCurrentBook { return "Now Playing" }
-        _ = env.library.revision
-        if let saved = env.library.progress(for: detail.id) {
+        if let saved = savedProgress {
             return "Resume Chapter \(saved.sectionIndex + 1) • \(Theme.formatTime(saved.elapsedSeconds))"
         }
         return "Start Listening"
@@ -133,7 +146,7 @@ private struct DetailActions: View {
                 if isCurrentBook {
                     env.isNowPlayingPresented = true
                 } else {
-                    env.player.resume(book: detail)
+                    Task { await env.player.resume(book: detail) }
                 }
             } label: {
                 Label(playLabel, systemImage: isCurrentBook ? "waveform" : "play.fill")
@@ -145,15 +158,22 @@ private struct DetailActions: View {
 
             DownloadControl(detail: detail)
         }
+        .task {
+            savedProgress = await env.library.progress(for: detail.id)
+        }
+        .onChange(of: env.library.revision) {
+            Task { savedProgress = await env.library.progress(for: detail.id) }
+        }
     }
 }
 
 private struct DownloadControl: View {
     @Environment(AppEnvironment.self) private var env
     let detail: BookDetail
+    @State private var state: DownloadState = .notDownloaded
 
     var body: some View {
-        let state: DownloadState = env.downloads.state(for: detail.id)
+        let taskKey = env.downloads.states[detail.id]
         VStack(spacing: 6) {
             switch state {
             case .notDownloaded:
@@ -203,6 +223,9 @@ private struct DownloadControl: View {
                 .accessibilityIdentifier("download_book_button")
             }
         }
+        .task(id: taskKey) {
+            state = await env.downloads.state(for: detail.id)
+        }
         .animation(.spring(), value: state)
     }
 }
@@ -210,14 +233,20 @@ private struct DownloadControl: View {
 private struct ChapterList: View {
     @Environment(AppEnvironment.self) private var env
     let detail: BookDetail
+    @State private var downloaded: Set<Int> = []
 
     var body: some View {
-        let downloaded: Set<Int> = env.downloads.downloadedIndexes(bookId: detail.id)
         LazyVStack(alignment: .leading, spacing: 8) {
             Text("Chapters").font(.headline)
             ForEach(Array(detail.sections.enumerated()), id: \.offset) { index, section in
                 ChapterRow(detail: detail, index: index, section: section, offline: downloaded.contains(index))
             }
+        }
+        .task(id: detail.id) {
+            downloaded = await env.downloads.downloadedIndexes(bookId: detail.id)
+        }
+        .onChange(of: env.library.revision) {
+            Task { downloaded = await env.downloads.downloadedIndexes(bookId: detail.id) }
         }
     }
 }
@@ -232,7 +261,7 @@ private struct ChapterRow: View {
     var body: some View {
         let isCurrent: Bool = env.player.currentBook?.id == detail.id && env.player.sectionIndex == index
         Button {
-            env.player.play(book: detail, sectionIndex: index)
+            Task { await env.player.play(book: detail, sectionIndex: index) }
         } label: {
             HStack(spacing: 12) {
                 Text("\(index + 1)")

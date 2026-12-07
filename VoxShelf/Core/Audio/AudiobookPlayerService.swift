@@ -19,6 +19,8 @@ final class AudiobookPlayerService {
     @ObservationIgnored private let player: AudioPlayerProtocol
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let storageRoot: URL
+    @ObservationIgnored private let files: OfflineFileStore
+    @ObservationIgnored private var progressSaveTask: Task<Void, Never>?
     @ObservationIgnored private var lastCheckpoint: Date = .distantPast
     @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var remoteConfigured = false
@@ -27,6 +29,7 @@ final class AudiobookPlayerService {
         self.player = player
         self.library = library
         self.storageRoot = storageRoot
+        self.files = OfflineFileStore(root: storageRoot)
         wire()
     }
 
@@ -91,10 +94,10 @@ final class AudiobookPlayerService {
 
     // MARK: Resolution
 
-    private func resolveURL(book: BookDetail, index: Int) -> URL? {
-        if let record = library.downloadedChapter(bookId: book.id, sectionIndex: index) {
+    private func resolveURL(book: BookDetail, index: Int) async -> URL? {
+        if let record = await library.downloadedChapter(bookId: book.id, sectionIndex: index) {
             let local = storageRoot.appendingPathComponent(record.relativeFilePath)
-            if FileManager.default.fileExists(atPath: local.path) {
+            if await files.existingChapterIndexes(paths: [index: record.relativeFilePath]).contains(index) {
                 isPlayingOffline = true
                 return local
             }
@@ -105,8 +108,8 @@ final class AudiobookPlayerService {
 
     // MARK: Commands
 
-    func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) {
-        guard book.sections.indices.contains(index), let url = resolveURL(book: book, index: index) else {
+    func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) async {
+        guard book.sections.indices.contains(index), let url = await resolveURL(book: book, index: index) else {
             playbackError = "This chapter isn't available to play."
             return
         }
@@ -129,9 +132,9 @@ final class AudiobookPlayerService {
         updateNowPlaying()
     }
 
-    func resume(book: BookDetail) {
-        guard let saved = library.progress(for: book.id) else {
-            play(book: book, sectionIndex: 0)
+    func resume(book: BookDetail) async {
+        guard let saved = await library.progress(for: book.id) else {
+            await play(book: book, sectionIndex: 0)
             return
         }
         var start = saved.elapsedSeconds
@@ -139,7 +142,7 @@ final class AudiobookPlayerService {
             start = max(start - 3, 0)
         }
         let index = min(max(saved.sectionIndex, 0), max(book.sections.count - 1, 0))
-        play(book: book, sectionIndex: index, startAt: start)
+        await play(book: book, sectionIndex: index, startAt: start)
     }
 
     func togglePlayPause() {
@@ -187,7 +190,7 @@ final class AudiobookPlayerService {
         guard let book = currentBook else { return }
         let next = sectionIndex + 1
         if next < book.sections.count {
-            play(book: book, sectionIndex: next)
+            Task { await play(book: book, sectionIndex: next) }
         } else {
             isPlaying = false
             player.pause()
@@ -198,16 +201,27 @@ final class AudiobookPlayerService {
     func flushProgress(notify: Bool = true) {
         guard let book = currentBook, let section = currentSection else { return }
         lastCheckpoint = Date()
-        library.saveProgress(
-            bookId: book.id,
-            bookTitle: book.title,
-            authorsSummary: book.authorSummary,
-            sectionIndex: sectionIndex,
-            sectionTitle: section.title,
-            elapsedSeconds: elapsed,
-            totalSectionSeconds: duration > 0 ? duration : nil,
-            notify: notify
-        )
+        let bookId = book.id
+        let bookTitle = book.title
+        let authorsSummary = book.authorSummary
+        let sectionIndex = self.sectionIndex
+        let sectionTitle = section.title
+        let elapsedSeconds = elapsed
+        let totalSectionSeconds = duration > 0 ? duration : nil
+        progressSaveTask?.cancel()
+        progressSaveTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await library.saveProgress(
+                bookId: bookId,
+                bookTitle: bookTitle,
+                authorsSummary: authorsSummary,
+                sectionIndex: sectionIndex,
+                sectionTitle: sectionTitle,
+                elapsedSeconds: elapsedSeconds,
+                totalSectionSeconds: totalSectionSeconds,
+                notify: notify
+            )
+        }
     }
 
     // MARK: Now Playing
