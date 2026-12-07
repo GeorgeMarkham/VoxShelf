@@ -20,6 +20,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     private var isSessionActive = false
     private var isActivatingSession = false
     private var wantsPlay = false
+    private var shouldResumeAfterInterruption = false
     private var loadGeneration = 0
     private var pendingSeeks = 0
     private let seekTolerance = CMTime(seconds: 1, preferredTimescale: 600)
@@ -51,10 +52,23 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             Task { @MainActor in
-                if let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began {
-                    self?.isSessionActive = false
-                    self?.wantsPlay = false
-                    self?.onExternalPause?()
+                if let raw {
+                    switch AVAudioSession.InterruptionType(rawValue: raw) {
+                    case .began:
+                        self?.shouldResumeAfterInterruption = self?.wantsPlay ?? false
+                        self?.isSessionActive = false
+                        self?.wantsPlay = false
+                        self?.onExternalPause?()
+                    case .ended:
+                        let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                        let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                        if options.contains(.shouldResume), self?.shouldResumeAfterInterruption == true {
+                            self?.shouldResumeAfterInterruption = false
+                            self?.onExternalPlay?()
+                        }
+                    @unknown default:
+                        break
+                    }
                 }
             }
         }
@@ -164,6 +178,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     }
 
     func play() {
+        shouldResumeAfterInterruption = false
         wantsPlay = true
         if isSessionActive {
             startPlayback()
