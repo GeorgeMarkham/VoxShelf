@@ -36,11 +36,12 @@ struct NowPlayingView: View {
                 AppBackground()
                 if let book = player.currentBook, let section = player.currentSection {
                     GeometryReader { geo in
-                        let coverWidth: CGFloat = max(min(geo.size.width - 96, geo.size.height * 0.34, 260), 100)
-                        VStack(spacing: 12) {
+                        let compactSpacing = min(max(geo.size.height * 0.018, 6), 12)
+                        let coverWidth = max(min(geo.size.width - 48, geo.size.height - 390, 240), 64)
+                        VStack(spacing: compactSpacing) {
                             BookCoverView(bookId: book.id, title: book.title, width: coverWidth)
-                                .padding(.top, 8)
-                            VStack(spacing: 6) {
+                                .padding(.top, 4)
+                            VStack(spacing: 5) {
                                 Text(book.title)
                                     .font(.system(.title2, design: .serif, weight: .bold))
                                     .multilineTextAlignment(.center)
@@ -58,7 +59,7 @@ struct NowPlayingView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 4)
+                            Spacer(minLength: 0)
                             scrubber
                             transport
                             HStack(spacing: 16) {
@@ -76,10 +77,9 @@ struct NowPlayingView: View {
                                     .accessibilityIdentifier("now_playing_volume")
                                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
+                        .padding(.vertical, 12)
                         .frame(maxWidth: 560)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

@@ -26,6 +26,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
 
     init() {
         player.defaultRate = 1.0
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
 
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
@@ -170,22 +171,26 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         }
         guard !isActivatingSession else { return }
         isActivatingSession = true
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             let session = AVAudioSession.sharedInstance()
-            var succeeded = false
             do {
                 try session.setCategory(.playback, mode: .spokenAudio)
-                succeeded = try await session.activate()
+                try session.setActive(true)
+                self?.sessionActivationFinished(success: true)
             } catch {
-                succeeded = false
+                self?.sessionActivationFinished(success: false)
             }
-            self?.sessionActivationFinished(success: succeeded)
         }
     }
 
     private func sessionActivationFinished(success: Bool) {
         isActivatingSession = false
         isSessionActive = success
+        guard success else {
+            wantsPlay = false
+            onFailure?()
+            return
+        }
         if wantsPlay { startPlayback() }
     }
 
