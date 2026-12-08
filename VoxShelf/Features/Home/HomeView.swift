@@ -8,25 +8,23 @@ struct HomeView: View {
     var body: some View {
         let current: ProgressSnapshot? = recents.first
 
-        BookSplitView {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
-                    if let current {
-                        NowListeningCard(record: current)
-                    }
-
-                    BookshelfSection(saved: saved)
-
-                    RecentlyPlayedSection(records: recents)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 26) {
+                if let current {
+                    NowListeningCard(record: current)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, env.player.currentBook != nil ? 112 : 24)
-                .animation(.interactiveSpring, value: env.player.currentBook != nil)
+
+                BookshelfSection(saved: saved)
+
+                RecentlyPlayedSection(records: recents)
             }
-            .background(AppBackground())
-            .navigationTitle("VoxShelf")
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, env.player.currentBook != nil ? 112 : 24)
+            .animation(.interactiveSpring, value: env.player.currentBook != nil)
         }
+        .background(AppBackground())
+        .navigationTitle("VoxShelf")
         .task {
             await refreshLibrary()
         }

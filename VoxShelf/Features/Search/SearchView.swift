@@ -3,9 +3,10 @@ import SwiftUI
 struct SearchView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var model: SearchViewModel?
+    @State private var path: [Book] = []
 
     var body: some View {
-        BookSplitView {
+        NavigationStack(path: $path) {
             Group {
                 if let model {
                     SearchContent(model: model)
@@ -15,7 +16,13 @@ struct SearchView: View {
             }
             .background(AppBackground())
             .navigationTitle("Search")
+            .navigationDestination(for: Book.self) { book in
+                BookDetailView(book: book)
+            }
         }
+        .environment(\.openBook, OpenBookAction { book in
+            path.append(book)
+        })
         .task {
             if model == nil {
                 model = SearchViewModel(api: env.catalog.api)
