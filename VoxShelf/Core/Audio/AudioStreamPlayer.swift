@@ -23,6 +23,8 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
     private var pendingStartTime: Double = 0
     private var isItemReady = false
     private var wantsPlay = false
+    private var isSessionActive = false
+    private var isActivatingSession = false
     private var rate: Float = 1.0
 
     init() {
@@ -126,14 +128,33 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
     }
 
     private func startPlayback() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
+        guard !isSessionActive else {
             player.defaultRate = rate
             player.play()
             updateNowPlayingInfo()
-        } catch {
-            wantsPlay = false
-            onFailure?()
+            return
+        }
+        guard !isActivatingSession else { return }
+        isActivatingSession = true
+        Task { @MainActor [weak self] in
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+                try await session.activate()
+                guard let self else { return }
+                self.isActivatingSession = false
+                self.isSessionActive = true
+                if self.wantsPlay {
+                    self.player.defaultRate = self.rate
+                    self.player.play()
+                    self.updateNowPlayingInfo()
+                }
+            } catch {
+                guard let self else { return }
+                self.isActivatingSession = false
+                self.wantsPlay = false
+                self.onFailure?()
+            }
         }
     }
 
