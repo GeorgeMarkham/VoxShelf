@@ -2,64 +2,97 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var env
+    @State private var recents: [ProgressSnapshot] = []
+    @State private var saved: [SavedBookSnapshot] = []
 
     var body: some View {
-        let _ = env.library.revision
-        let current: PlaybackProgressRecord? = env.library.mostRecentProgress()
-        let saved: [SavedBookRecord] = env.library.savedBooks()
-        let recents: [PlaybackProgressRecord] = env.library.recentProgress(limit: 12)
+        let current: ProgressSnapshot? = recents.first
 
         BookSplitView {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
+                LazyVStack(alignment: .leading, spacing: 26) {
                     if let current {
                         NowListeningCard(record: current)
                     }
+
                     BookshelfSection(saved: saved)
+
                     RecentlyPlayedSection(records: recents)
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .padding(.bottom, env.player.isPlaying ? 76 : 16) // 64 + 12
-                .animation(.interactiveSpring, value: env.player.isPlaying)
+                .padding(.top, 12)
+                .padding(.bottom, env.player.currentBook != nil ? 112 : 24)
+                .animation(.interactiveSpring, value: env.player.currentBook != nil)
             }
             .background(AppBackground())
             .navigationTitle("VoxShelf")
         }
+        .task {
+            await refreshLibrary()
+        }
+        .onChange(of: env.library.revision) {
+            Task {
+                await refreshLibrary()
+            }
+        }
+    }
+
+    private func refreshLibrary() async {
+        async let fetchedRecents = env.library.recentProgress(limit: 12)
+        async let fetchedSaved = env.library.savedBooks()
+        recents = await fetchedRecents
+        saved = await fetchedSaved
     }
 }
 
-// MARK: - Now listening
+// MARK: - Now Listening
 
 private struct NowListeningCard: View {
     @Environment(AppEnvironment.self) private var env
-    let record: PlaybackProgressRecord
+    let record: ProgressSnapshot
 
     private var isActive: Bool { env.player.currentBook?.id == record.bookId }
     private var isPlaying: Bool { isActive && env.player.isPlaying }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Label("Now Listening", systemImage: "headphones")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.accent)
+
             HStack(alignment: .top, spacing: 16) {
-                BookCoverView(bookId: record.bookId, title: record.bookTitle, width: 80)
+                BookCoverView(
+                    bookId: record.bookId,
+                    title: record.bookTitle,
+                    isThumbnail: true,
+                    cornerRadius: 4
+                )
+                .frame(width: 96)
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text(record.bookTitle)
                         .font(.system(.title3, design: .serif, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+
                     Text(record.sectionTitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
+
                     Text(Theme.formatTime(record.elapsedSeconds))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+
                     ProgressView(value: record.progressFraction)
                         .tint(Theme.accent)
                         .accessibilityLabel("Chapter progress")
                         .accessibilityValue("\(Int(record.progressFraction * 100)) percent")
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+
             Button {
                 if isActive {
                     env.player.togglePlayPause()
@@ -67,11 +100,15 @@ private struct NowListeningCard: View {
                     env.resume(bookId: record.bookId)
                 }
             } label: {
-                Label(isPlaying ? "Pause" : "Resume", systemImage: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Label(
+                    isPlaying ? "Pause" : "Resume",
+                    systemImage: isPlaying ? "pause.fill" : "play.fill"
+                )
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Theme.accent)
             .accessibilityIdentifier("resume_playback_button")
             .accessibilityLabel("Resume \(record.bookTitle), \(record.sectionTitle)")
             .sensoryFeedback(.impact, trigger: isPlaying)
@@ -84,12 +121,13 @@ private struct NowListeningCard: View {
 // MARK: - Bookshelf
 
 private struct BookshelfSection: View {
-    let saved: [SavedBookRecord]
+    let saved: [SavedBookSnapshot]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Your Bookshelf")
                 .font(.title2.weight(.bold))
+
             if saved.isEmpty {
                 EmptyShelfView()
             } else {
@@ -100,16 +138,16 @@ private struct BookshelfSection: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
+                    .padding(.top, 14)
+                    .padding(.bottom, 10)
                 }
                 .background(alignment: .bottom) {
                     Theme.shelfGradient
-                        .frame(height: 14)
+                        .frame(height: 12)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .shadow(color: .black.opacity(0.3), radius: 3, y: 3)
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 3)
                 }
-                .padding(.bottom, 6)
+                .padding(.bottom, 4)
                 .accessibilityIdentifier("bookshelf")
             }
         }
@@ -118,7 +156,7 @@ private struct BookshelfSection: View {
 
 private struct ShelfBookButton: View {
     @Environment(\.openBook) private var openBook
-    let record: SavedBookRecord
+    let record: SavedBookSnapshot
 
     var body: some View {
         Button {
@@ -129,8 +167,13 @@ private struct ShelfBookButton: View {
                 totalTime: record.totalTime
             ))
         } label: {
-            BookCoverView(bookId: record.bookId, title: record.title, width: 100)
-                .frame(minWidth: 44, minHeight: 44)
+            BookCoverView(
+                bookId: record.bookId,
+                title: record.title,
+                isThumbnail: true,
+                cornerRadius: 3.5
+            )
+            .frame(width: 88)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -156,15 +199,16 @@ private struct EmptyShelfView: View {
     }
 }
 
-// MARK: - Recently played
+// MARK: - Recently Played
 
 private struct RecentlyPlayedSection: View {
-    let records: [PlaybackProgressRecord]
+    let records: [ProgressSnapshot]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Recently Played")
                 .font(.title2.weight(.bold))
+
             if records.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
@@ -177,8 +221,10 @@ private struct RecentlyPlayedSection: View {
                 .frame(maxWidth: .infinity)
                 .card()
             } else {
-                ForEach(records, id: \.bookId) { record in
-                    RecentRow(record: record)
+                VStack(spacing: 10) {
+                    ForEach(records, id: \.bookId) { record in
+                        RecentRow(record: record)
+                    }
                 }
             }
         }
@@ -187,7 +233,7 @@ private struct RecentlyPlayedSection: View {
 
 private struct RecentRow: View {
     @Environment(\.openBook) private var openBook
-    let record: PlaybackProgressRecord
+    let record: ProgressSnapshot
 
     var body: some View {
         Button {
@@ -198,18 +244,31 @@ private struct RecentRow: View {
             ))
         } label: {
             HStack(spacing: 14) {
-                BookCoverView(bookId: record.bookId, title: record.bookTitle, width: 44)
+                BookCoverView(
+                    bookId: record.bookId,
+                    title: record.bookTitle,
+                    isThumbnail: true,
+                    cornerRadius: 3.5
+                )
+                .frame(width: 54)
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.bookTitle)
                         .font(.headline)
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+
                     Text("\(record.sectionTitle) • \(Theme.formatTime(record.elapsedSeconds))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
                     ProgressView(value: record.progressFraction)
                         .tint(Theme.accent)
+                        .padding(.top, 2)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)

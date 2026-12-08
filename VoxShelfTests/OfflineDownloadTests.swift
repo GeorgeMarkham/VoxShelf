@@ -54,20 +54,23 @@ struct OfflineDownloadTests {
         let service = OfflineDownloadService(storageRoot: root, client: MockFileClient(), library: store)
         let detail = makeSampleDetail()
         service.downloadBook(detail)
+        var count = 0
         for _ in 0..<100 {
-            if store.downloadedChapters(for: detail.id).count == 2 { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            count = await store.downloadedChapters(for: detail.id).count
+            if count == 2 { break }
+            try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(store.downloadedChapters(for: detail.id).count == 2)
+        #expect(count == 2)
         let path = root.appendingPathComponent(OfflineStorage.relativePath(bookId: detail.id, sectionIndex: 0)).path
         #expect(FileManager.default.fileExists(atPath: path))
 
         service.deleteDownload(bookId: detail.id)
-        #expect(store.downloadedChapters(for: detail.id).isEmpty)
         for _ in 0..<100 {
             if !FileManager.default.fileExists(atPath: path) { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            try await Task.sleep(for: .milliseconds(50))
         }
+        let downloadedAfterDelete = await store.downloadedChapters(for: detail.id)
+        #expect(downloadedAfterDelete.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
@@ -78,15 +81,15 @@ struct OfflineDownloadTests {
         let local = root.appendingPathComponent(relative)
         try FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(repeating: 1, count: 4).write(to: local)
-        store.recordDownloadedChapter(bookId: "42", bookTitle: "Sample", sectionIndex: 0, relativeFilePath: relative, fileBytes: 4)
+        await store.recordDownloadedChapter(bookId: "42", bookTitle: "Sample", sectionIndex: 0, relativeFilePath: relative, fileBytes: 4)
 
         let mock = MockAudioPlayer()
         let service = AudiobookPlayerService(player: mock, library: store, storageRoot: root)
-        service.play(book: makeSampleDetail(), sectionIndex: 0)
+        await service.play(book: makeSampleDetail(), sectionIndex: 0)
         #expect(mock.loadedURL == local)
         #expect(service.isPlayingOffline)
 
-        service.play(book: makeSampleDetail(), sectionIndex: 1)
+        await service.play(book: makeSampleDetail(), sectionIndex: 1)
         #expect(mock.loadedURL?.scheme == "https")
         #expect(!service.isPlayingOffline)
     }

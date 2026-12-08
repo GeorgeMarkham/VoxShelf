@@ -8,24 +8,47 @@ extension Book {
     }
 }
 
+enum RootTab: Hashable {
+    case home
+    case search
+    case settings
+}
+
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
+    @State private var selectedTab: RootTab = .home
+    @State private var selectedBook: Book?
+    @State private var homePath: [Book] = []
 
     var body: some View {
-        TabView {
-            Tab("Home", systemImage: "books.vertical.fill") {
-                HomeView()
-                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
+        TabView(selection: $selectedTab) {
+            Tab("Home", systemImage: "books.vertical.fill", value: RootTab.home) {
+                NavigationStack(path: $homePath) {
+                    HomeView()
+                        .navigationDestination(for: Book.self) { book in
+                            BookDetailView(book: book)
+                        }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
-            Tab("Search", systemImage: "magnifyingglass") {
+
+            Tab("Search", systemImage: "magnifyingglass", value: RootTab.search) {
                 SearchView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
-            Tab("Settings", systemImage: "gearshape.fill") {
+
+            Tab("Settings", systemImage: "gearshape.fill", value: RootTab.settings) {
                 SettingsView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
         }
+        .environment(\.openBook, OpenBookAction { book in
+            selectedTab = .home
+            selectedBook = book
+            if homePath.last != book {
+                homePath = [book]
+            }
+        })
         .sheet(isPresented: Binding(
             get: { env.isNowPlayingPresented },
             set: { env.isNowPlayingPresented = $0 }

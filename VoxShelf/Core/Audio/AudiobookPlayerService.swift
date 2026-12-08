@@ -1,6 +1,6 @@
 import Foundation
-import Observation
 import MediaPlayer
+import Observation
 
 @MainActor @Observable
 final class AudiobookPlayerService {
@@ -19,14 +19,33 @@ final class AudiobookPlayerService {
     @ObservationIgnored private let player: AudioPlayerProtocol
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let storageRoot: URL
-    @ObservationIgnored private var lastCheckpoint: Date = .distantPast
+    @ObservationIgnored private let files: OfflineFileStore
+
+    @ObservationIgnored private var playbackToken: UInt64 = 0
+    @ObservationIgnored private var offlineCheckTask: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var periodicSaveTask: Task<Void, Never>?
     @ObservationIgnored private var pausedAt: Date?
+
+    // Cached Now Playing state to avoid dictionary rebuilds & string allocations
+    @ObservationIgnored private var lastNPBookId: String?
+    @ObservationIgnored private var lastNPSectionIndex: Int = -1
+    @ObservationIgnored private var lastNPTitle: String?
+    @ObservationIgnored private var lastNPElapsed: Double = -.infinity
+    @ObservationIgnored private var lastNPPlaying: Bool?
+    @ObservationIgnored private var lastNPRate: Float = -.infinity
     @ObservationIgnored private var remoteConfigured = false
+
+    private static let elapsedDeltaThreshold: Double = 0.25
+    private static let durationDeltaThreshold: Double = 0.5
+    private static let nowPlayingElapsedThreshold: Double = 1.0
+    private static let periodicSaveInterval: Duration = .seconds(5)
 
     init(player: AudioPlayerProtocol, library: LibraryStore, storageRoot: URL) {
         self.player = player
         self.library = library
         self.storageRoot = storageRoot
+        self.files = OfflineFileStore(root: storageRoot)
         wire()
     }
 
@@ -39,99 +58,160 @@ final class AudiobookPlayerService {
 
     private func wire() {
         player.onTimeUpdate = { [weak self] seconds, total in
-            guard let self else { return }
-            if abs(self.elapsed - seconds) >= 0.25 { self.elapsed = seconds }
-            if let total, abs(self.duration - total) >= 0.5 { self.duration = total }
-            if self.isPlaying, Date().timeIntervalSince(self.lastCheckpoint) >= 5 {
-                self.flushProgress(notify: false)
+            guard let self, seconds.isFinite, seconds >= 0 else { return }
+
+            if let total, total.isFinite, total > 0, abs(self.duration - total) >= Self.durationDeltaThreshold {
+                self.duration = total
+            }
+
+            let clamped = self.duration > 0 ? min(seconds, self.duration) : seconds
+            if abs(self.elapsed - clamped) >= Self.elapsedDeltaThreshold {
+                self.elapsed = clamped
             }
         }
+
         player.onFailure = { [weak self] in
             guard let self else { return }
+            self.playbackToken &+= 1
+            self.offlineCheckTask?.cancel()
+            self.cancelPeriodicSave()
             self.player.pause()
-            self.isPlaying = false
+            if self.isPlaying { self.isPlaying = false }
             self.playbackError = "This chapter couldn't be played. Check your connection and try again."
-            self.updateNowPlaying()
+            self.updateNowPlaying(force: true)
         }
+
         player.onItemEnded = { [weak self] in
             self?.advanceChapter()
         }
+
         player.onExternalPause = { [weak self] in
             self?.pause()
         }
+
         player.onExternalPlay = { [weak self] in
             self?.play()
         }
+
         configureRemoteCommands()
     }
 
     private func configureRemoteCommands() {
         guard !remoteConfigured else { return }
         remoteConfigured = true
+
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.play() }
+            MainActor.assumeIsolated { self?.play() }
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.pause() }
+            MainActor.assumeIsolated { self?.pause() }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [15]
         center.skipForwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(by: 15) }
+            MainActor.assumeIsolated { self?.skip(by: 15) }
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [15]
         center.skipBackwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(by: -15) }
+            MainActor.assumeIsolated { self?.skip(by: -15) }
             return .success
         }
     }
 
     // MARK: Resolution
 
-    private func resolveURL(book: BookDetail, index: Int) -> URL? {
-        if let record = library.downloadedChapter(bookId: book.id, sectionIndex: index) {
-            let local = storageRoot.appendingPathComponent(record.relativeFilePath)
-            if FileManager.default.fileExists(atPath: local.path) {
-                isPlayingOffline = true
-                return local
-            }
+    private func resolveOfflineURL(bookId: String, index: Int) async -> URL? {
+        guard let record = await library.downloadedChapter(bookId: bookId, sectionIndex: index) else {
+            return nil
         }
-        isPlayingOffline = false
-        return book.sections[index].streamURL
+        let relativePath = record.relativeFilePath
+        let exists = await files.existingChapterIndexes(paths: [index: relativePath]).contains(index)
+        guard exists else { return nil }
+        return storageRoot.appendingPathComponent(relativePath)
     }
 
     // MARK: Commands
 
-    func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) {
-        guard book.sections.indices.contains(index), let url = resolveURL(book: book, index: index) else {
+    func play(book: BookDetail, sectionIndex index: Int, startAt seconds: Double = 0) async {
+        guard book.sections.indices.contains(index) else {
             playbackError = "This chapter isn't available to play."
             return
         }
-        playbackError = nil
-        let safeStart: Double = seconds.isFinite ? max(seconds, 0) : 0
-        // Save the outgoing book's exact position first; otherwise returning to it resumes from the last 5s checkpoint.
+
+        playbackToken &+= 1
+        let token = playbackToken
+        offlineCheckTask?.cancel()
+
+        // Snapshot outgoing progress before overwriting currentBook/sectionIndex.
         if currentBook != nil {
-            flushProgress()
+            enqueueSave(notify: false)
         }
-        currentBook = book
-        sectionIndex = index
-        elapsed = safeStart
-        duration = Double(book.sections[index].playtimeSeconds ?? 0)
-        player.load(url: url, startAt: safeStart)
-        player.setRate(rate)
-        player.play()
-        isPlaying = true
+
+        let section = book.sections[index]
+        let safeStart = seconds.isFinite ? max(seconds, 0) : 0
+        let initialDuration = Double(section.playtimeSeconds ?? 0)
+
+        if playbackError != nil { playbackError = nil }
+        if currentBook?.id != book.id { currentBook = book }
+        if sectionIndex != index { sectionIndex = index }
+        if elapsed != safeStart { elapsed = safeStart }
+        if duration != initialDuration { duration = initialDuration }
         pausedAt = nil
-        flushProgress()
-        updateNowPlaying()
+
+        if let streamURL = section.streamURL {
+            if isPlayingOffline { isPlayingOffline = false }
+            if !isPlaying { isPlaying = true }
+
+            loadAndStart(url: streamURL, startAt: safeStart)
+            schedulePeriodicSave(token: token)
+            updateNowPlaying(force: true)
+
+            // Upgrade to cached local audio asynchronously without delaying stream start.
+            offlineCheckTask = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                guard let localURL = await self.resolveOfflineURL(bookId: book.id, index: index) else { return }
+                guard !Task.isCancelled,
+                      self.playbackToken == token,
+                      self.currentBook?.id == book.id,
+                      self.sectionIndex == index else { return }
+
+                let resumePos = max(self.elapsed, safeStart)
+                if !self.isPlayingOffline { self.isPlayingOffline = true }
+                self.loadAndStart(url: localURL, startAt: resumePos)
+                self.updateNowPlaying(force: true)
+            }
+        } else {
+            guard let localURL = await resolveOfflineURL(bookId: book.id, index: index) else {
+                guard self.playbackToken == token else { return }
+                if self.isPlaying { self.isPlaying = false }
+                self.cancelPeriodicSave()
+                self.playbackError = "This chapter isn't available to play."
+                self.updateNowPlaying(force: true)
+                return
+            }
+            guard !Task.isCancelled, self.playbackToken == token else { return }
+
+            if !isPlayingOffline { isPlayingOffline = true }
+            if !isPlaying { isPlaying = true }
+            loadAndStart(url: localURL, startAt: safeStart)
+            schedulePeriodicSave(token: token)
+            updateNowPlaying(force: true)
+        }
     }
 
-    func resume(book: BookDetail) {
-        guard let saved = library.progress(for: book.id) else {
-            play(book: book, sectionIndex: 0)
+    @inline(__always)
+    private func loadAndStart(url: URL, startAt seconds: Double) {
+        player.load(url: url, startAt: seconds)
+        player.setRate(rate)
+        player.play()
+    }
+
+    func resume(book: BookDetail) async {
+        guard let saved = await library.progress(for: book.id) else {
+            await play(book: book, sectionIndex: 0)
             return
         }
         var start = saved.elapsedSeconds
@@ -139,19 +219,26 @@ final class AudiobookPlayerService {
             start = max(start - 3, 0)
         }
         let index = min(max(saved.sectionIndex, 0), max(book.sections.count - 1, 0))
-        play(book: book, sectionIndex: index, startAt: start)
+        await play(book: book, sectionIndex: index, startAt: start)
     }
 
     func togglePlayPause() {
-        if isPlaying { pause() } else { play() }
+        if isPlaying {
+            pause()
+        } else {
+            play()
+        }
     }
 
     func play() {
         guard currentBook != nil else { return }
+        if playbackError != nil { playbackError = nil }
+        player.setRate(rate)
         player.play()
-        isPlaying = true
+        if !isPlaying { isPlaying = true }
         pausedAt = nil
-        updateNowPlaying()
+        schedulePeriodicSave(token: playbackToken)
+        updateNowPlaying(force: true)
     }
 
     func pause() {
@@ -159,8 +246,9 @@ final class AudiobookPlayerService {
         player.pause()
         isPlaying = false
         pausedAt = Date()
-        flushProgress()
-        updateNowPlaying()
+        cancelPeriodicSave()
+        enqueueSave(notify: true)
+        updateNowPlaying(force: true)
     }
 
     func seek(to seconds: Double) {
@@ -168,59 +256,128 @@ final class AudiobookPlayerService {
         let upper = duration > 0 ? duration : max(seconds, 0)
         let target = min(max(seconds, 0), upper)
         player.seek(to: target)
-        elapsed = target
-        flushProgress()
-        updateNowPlaying()
+        if elapsed != target { elapsed = target }
+        enqueueSave(notify: false)
+        updateNowPlaying(force: true)
     }
 
     func skip(by delta: Double) {
+        guard delta.isFinite else { return }
         seek(to: elapsed + delta)
     }
 
     func setRate(_ newRate: Float) {
+        guard newRate.isFinite, newRate > 0, rate != newRate else { return }
         rate = newRate
         player.setRate(newRate)
-        updateNowPlaying()
+        updateNowPlaying(force: true)
     }
 
     private func advanceChapter() {
         guard let book = currentBook else { return }
         let next = sectionIndex + 1
         if next < book.sections.count {
-            play(book: book, sectionIndex: next)
+            Task { [weak self] in
+                await self?.play(book: book, sectionIndex: next)
+            }
         } else {
-            isPlaying = false
+            if isPlaying { isPlaying = false }
+            cancelPeriodicSave()
             player.pause()
-            updateNowPlaying()
+            enqueueSave(notify: true)
+            updateNowPlaying(force: true)
         }
     }
 
+    // MARK: Persistence
+
+    private func schedulePeriodicSave(token: UInt64) {
+        periodicSaveTask?.cancel()
+        periodicSaveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: Self.periodicSaveInterval)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled,
+                      let self,
+                      self.playbackToken == token,
+                      self.isPlaying else { return }
+                self.enqueueSave(notify: false)
+            }
+        }
+    }
+
+    private func cancelPeriodicSave() {
+        periodicSaveTask?.cancel()
+        periodicSaveTask = nil
+    }
+
     func flushProgress(notify: Bool = true) {
+        enqueueSave(notify: notify)
+    }
+
+    private func enqueueSave(notify: Bool) {
         guard let book = currentBook, let section = currentSection else { return }
-        lastCheckpoint = Date()
-        library.saveProgress(
-            bookId: book.id,
-            bookTitle: book.title,
-            authorsSummary: book.authorSummary,
-            sectionIndex: sectionIndex,
-            sectionTitle: section.title,
-            elapsedSeconds: elapsed,
-            totalSectionSeconds: duration > 0 ? duration : nil,
-            notify: notify
-        )
+
+        let bookId = book.id
+        let bookTitle = book.title
+        let authorsSummary = book.authorSummary
+        let secIndex = sectionIndex
+        let sectionTitle = section.title
+        let elapsedSeconds = elapsed
+        let totalSectionSeconds = duration > 0 ? duration : nil
+
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            await self.library.saveProgress(
+                bookId: bookId,
+                bookTitle: bookTitle,
+                authorsSummary: authorsSummary,
+                sectionIndex: secIndex,
+                sectionTitle: sectionTitle,
+                elapsedSeconds: elapsedSeconds,
+                totalSectionSeconds: totalSectionSeconds,
+                notify: notify
+            )
+        }
     }
 
     // MARK: Now Playing
 
-    private func updateNowPlaying() {
+    private func updateNowPlaying(force: Bool = false) {
         guard let book = currentBook, let section = currentSection else { return }
-        var info: [String: Any] = [:]
-        info[MPMediaItemPropertyTitle] = section.title
-        info[MPMediaItemPropertyAlbumTitle] = book.title
-        info[MPMediaItemPropertyArtist] = book.authorSummary
-        info[MPMediaItemPropertyPlaybackDuration] = duration
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
-        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(rate) : 0.0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+
+        let metadataChanged =
+            lastNPBookId != book.id ||
+            lastNPSectionIndex != sectionIndex ||
+            lastNPTitle != section.title
+
+        let stateChanged =
+            metadataChanged ||
+            lastNPPlaying != isPlaying ||
+            lastNPRate != rate
+
+        let elapsedChanged = abs(elapsed - lastNPElapsed) >= Self.nowPlayingElapsedThreshold
+
+        guard force || stateChanged || elapsedChanged else { return }
+
+        lastNPBookId = book.id
+        lastNPSectionIndex = sectionIndex
+        lastNPTitle = section.title
+        lastNPElapsed = elapsed
+        lastNPPlaying = isPlaying
+        lastNPRate = rate
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: section.title,
+            MPMediaItemPropertyAlbumTitle: book.title,
+            MPMediaItemPropertyArtist: book.authorSummary,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0
+        ]
     }
 }

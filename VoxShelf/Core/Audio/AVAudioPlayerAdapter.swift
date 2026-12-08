@@ -20,12 +20,14 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     private var isSessionActive = false
     private var isActivatingSession = false
     private var wantsPlay = false
+    private var shouldResumeAfterInterruption = false
     private var loadGeneration = 0
     private var pendingSeeks = 0
     private let seekTolerance = CMTime(seconds: 1, preferredTimescale: 600)
 
     init() {
         player.defaultRate = 1.0
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
 
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
@@ -50,10 +52,23 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             Task { @MainActor in
-                if let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began {
-                    self?.isSessionActive = false
-                    self?.wantsPlay = false
-                    self?.onExternalPause?()
+                if let raw {
+                    switch AVAudioSession.InterruptionType(rawValue: raw) {
+                    case .began:
+                        self?.shouldResumeAfterInterruption = self?.wantsPlay ?? false
+                        self?.isSessionActive = false
+                        self?.wantsPlay = false
+                        self?.onExternalPause?()
+                    case .ended:
+                        let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                        let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                        if options.contains(.shouldResume), self?.shouldResumeAfterInterruption == true {
+                            self?.shouldResumeAfterInterruption = false
+                            self?.onExternalPlay?()
+                        }
+                    @unknown default:
+                        break
+                    }
                 }
             }
         }
@@ -163,6 +178,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
     }
 
     func play() {
+        shouldResumeAfterInterruption = false
         wantsPlay = true
         if isSessionActive {
             startPlayback()
@@ -170,22 +186,26 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         }
         guard !isActivatingSession else { return }
         isActivatingSession = true
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             let session = AVAudioSession.sharedInstance()
-            var succeeded = false
             do {
                 try session.setCategory(.playback, mode: .spokenAudio)
-                succeeded = try await session.activate()
+                try await session.activate()
+                self?.sessionActivationFinished(success: true)
             } catch {
-                succeeded = false
+                self?.sessionActivationFinished(success: false)
             }
-            self?.sessionActivationFinished(success: succeeded)
         }
     }
 
     private func sessionActivationFinished(success: Bool) {
         isActivatingSession = false
         isSessionActive = success
+        guard success else {
+            wantsPlay = false
+            onFailure?()
+            return
+        }
         if wantsPlay { startPlayback() }
     }
 

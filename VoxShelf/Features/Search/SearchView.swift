@@ -169,17 +169,14 @@ private struct BookRow: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.openBook) private var openBook
     let book: Book
+    @State private var offline = false
 
     var body: some View {
-        let offline: Bool = {
-            if case .downloaded = env.downloads.state(for: book.id) { return true }
-            return false
-        }()
         Button {
             openBook(book)
         } label: {
             HStack(spacing: 14) {
-                BookCoverView(bookId: book.id, title: book.title, width: 52)
+                BookCoverView(bookId: book.id, title: book.title, isThumbnail: true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title)
                         .font(.headline)
@@ -206,6 +203,16 @@ private struct BookRow: View {
             }
             .frame(minHeight: 44)
             .card()
+        }
+        .task(id: book.id) {
+            if case .downloaded = await env.downloads.state(for: book.id) { offline = true }
+            else { offline = false }
+        }
+        .onChange(of: env.downloads.states[book.id]) {
+            Task {
+                if case .downloaded = await env.downloads.state(for: book.id) { offline = true }
+                else { offline = false }
+            }
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)

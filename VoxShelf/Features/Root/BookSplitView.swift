@@ -45,7 +45,7 @@ struct BookSplitView<Sidebar: View>: View {
                 BookDetailView(book: selectedBook)
                     .id(selectedBook.id)
             } else {
-                EmptyDetailPlaceholderView()
+                EmptyBookDetailView()
             }
         }
         .navigationSplitViewStyle(.balanced)
