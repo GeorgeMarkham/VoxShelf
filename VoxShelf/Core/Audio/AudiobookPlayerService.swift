@@ -67,6 +67,7 @@ final class AudiobookPlayerService {
             let clamped = self.duration > 0 ? min(seconds, self.duration) : seconds
             if abs(self.elapsed - clamped) >= Self.elapsedDeltaThreshold {
                 self.elapsed = clamped
+                self.updateNowPlaying()
             }
         }
 
@@ -101,22 +102,31 @@ final class AudiobookPlayerService {
         remoteConfigured = true
 
         let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.skipForwardCommand.isEnabled = true
+        center.skipBackwardCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.play() }
+            Task { @MainActor in self?.play() }
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.pause() }
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [15]
         center.skipForwardCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.skip(by: 15) }
+            Task { @MainActor in self?.skip(by: 15) }
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [15]
         center.skipBackwardCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.skip(by: -15) }
+            Task { @MainActor in self?.skip(by: -15) }
             return .success
         }
     }
@@ -379,5 +389,6 @@ final class AudiobookPlayerService {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0
         ]
+        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
 }

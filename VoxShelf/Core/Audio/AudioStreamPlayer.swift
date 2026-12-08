@@ -17,6 +17,7 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
     private var loadTask: Task<Void, Never>?
     private var observationTask: Task<Void, Never>?
     private var timeObserverToken: Any?
+    private var sessionTasks: [Task<Void, Never>] = []
 
     private var currentElapsed: Double = 0
     private var currentDuration: Double?
@@ -30,6 +31,7 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
     init() {
         configureAudioSession()
         configureRemoteCommands()
+        observeSession()
         player.automaticallyWaitsToMinimizeStalling = true
     }
 
@@ -39,6 +41,7 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
         }
         loadTask?.cancel()
         observationTask?.cancel()
+        sessionTasks.forEach { $0.cancel() }
     }
 
     // MARK: - AudioPlayerProtocol
@@ -51,45 +54,23 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
         currentDuration = nil
         pendingStartTime = max(0, seconds)
 
-        loadTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let asset = AVURLAsset(url: url)
-                let (isPlayable, loadedDuration) = try await asset.load(.isPlayable, .duration)
-                try Task.checkCancellation()
+        // Swap the item synchronously (AVPlayer loads and buffers it itself) so the
+        // player never sits item-less between chapters while backgrounded.
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 30
+        player.replaceCurrentItem(with: item)
+        startObserving(item: item)
+        isItemReady = true
 
-                guard isPlayable else {
-                    self.onFailure?()
-                    return
-                }
-
-                let item = AVPlayerItem(asset: asset)
-                item.preferredForwardBufferDuration = 30
-
-                self.currentDuration = (loadedDuration.isNumeric && loadedDuration.seconds > 0)
-                    ? loadedDuration.seconds
-                    : nil
-
-                self.player.replaceCurrentItem(with: item)
-                self.startObserving(item: item)
-
-                if self.pendingStartTime > 0 {
-                    let target = CMTime(seconds: self.pendingStartTime, preferredTimescale: 600)
-                    await self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
-                    try Task.checkCancellation()
-                }
-
-                self.isItemReady = true
-                self.onTimeUpdate?(self.currentElapsed, self.currentDuration)
-                if self.wantsPlay {
-                    self.startPlayback()
-                }
-            } catch is CancellationError {
-                // Expected when loading a new URL before the previous one finishes
-            } catch {
-                self.onFailure?()
+        let start = pendingStartTime
+        if start > 0 {
+            loadTask = Task { [weak self] in
+                guard let self else { return }
+                let target = CMTime(seconds: start, preferredTimescale: 600)
+                await self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
             }
         }
+        onTimeUpdate?(currentElapsed, currentDuration)
     }
 
     func play() {
@@ -160,6 +141,43 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
 
     // MARK: - Audio Session & Remote Commands
 
+    /// Session-level observers live for the player's lifetime so interruptions and
+    /// route changes are handled even before the first item loads.
+    private func observeSession() {
+        let interruptions = Task { @MainActor [weak self] in
+            let notifications = NotificationCenter.default.notifications(
+                named: AVAudioSession.interruptionNotification
+            )
+            for await notification in notifications {
+                self?.handleInterruption(notification)
+            }
+        }
+        let routeChanges = Task { @MainActor [weak self] in
+            let notifications = NotificationCenter.default.notifications(
+                named: AVAudioSession.routeChangeNotification
+            )
+            for await notification in notifications {
+                self?.handleRouteChange(notification)
+            }
+        }
+        let resets = Task { @MainActor [weak self] in
+            let notifications = NotificationCenter.default.notifications(
+                named: AVAudioSession.mediaServicesWereResetNotification
+            )
+            for await _ in notifications {
+                self?.handleMediaServicesReset()
+            }
+        }
+        sessionTasks = [interruptions, routeChanges, resets]
+    }
+
+    private func handleMediaServicesReset() {
+        isSessionActive = false
+        isActivatingSession = false
+        configureAudioSession()
+        if wantsPlay { startPlayback() }
+    }
+
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
@@ -172,23 +190,11 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
     private func configureRemoteCommands() {
         let commandCenter = MPRemoteCommandCenter.shared()
 
-        commandCenter.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.play()
-                self.onExternalPlay?()
-            }
-            return .success
-        }
-
-        commandCenter.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.pause()
-                self.onExternalPause?()
-            }
-            return .success
-        }
+        // Play/pause/skip commands are handled by AudiobookPlayerService so the UI,
+        // progress saving and Now Playing state stay in sync.
+        commandCenter.playCommand.isEnabled = true
+        commandCenter.pauseCommand.isEnabled = true
+        commandCenter.changePlaybackPositionCommand.isEnabled = true
 
         commandCenter.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
@@ -236,7 +242,7 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
             guard let self else { return }
 
             await withTaskGroup(of: Void.self) { group in
-                // Item failed state
+                // Item status: failure and duration once ready
                 group.addTask { @MainActor [weak self] in
                     guard let self else { return }
                     for await status in self.itemStatusStream(for: item) {
@@ -244,26 +250,14 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
                             self.onFailure?()
                             return
                         }
-                    }
-                }
-
-                // Audio interruptions (calls, Siri, alarms)
-                group.addTask { @MainActor [weak self] in
-                    let notifications = NotificationCenter.default.notifications(
-                        named: AVAudioSession.interruptionNotification
-                    )
-                    for await notification in notifications {
-                        self?.handleInterruption(notification)
-                    }
-                }
-
-                // Audio route changes (e.g., headphones unplugged)
-                group.addTask { @MainActor [weak self] in
-                    let notifications = NotificationCenter.default.notifications(
-                        named: AVAudioSession.routeChangeNotification
-                    )
-                    for await notification in notifications {
-                        self?.handleRouteChange(notification)
+                        if status == .readyToPlay {
+                            let seconds = item.duration.seconds
+                            if seconds.isFinite, seconds > 0 {
+                                self.currentDuration = seconds
+                            }
+                            self.onTimeUpdate?(self.currentElapsed, self.currentDuration)
+                            self.updateNowPlayingInfo()
+                        }
                     }
                 }
 
@@ -299,6 +293,8 @@ final class AudioStreamPlayer: AudioPlayerProtocol {
               let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
 
         if type == .began {
+            isSessionActive = false
+            isActivatingSession = false
             pause()
             onExternalPause?()
         } else if type == .ended,
