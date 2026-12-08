@@ -190,7 +190,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
             let session = AVAudioSession.sharedInstance()
             do {
                 try session.setCategory(.playback, mode: .spokenAudio)
-                try session.setActive(true)
+                try await session.activate()
                 self?.sessionActivationFinished(success: true)
             } catch {
                 self?.sessionActivationFinished(success: false)

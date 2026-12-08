@@ -15,9 +15,7 @@ private struct RoutePickerButton: UIViewRepresentable {
 
 private struct SystemVolumeSlider: UIViewRepresentable {
     func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.showsRouteButton = false
-        return view
+        MPVolumeView(frame: .zero)
     }
 
     func updateUIView(_ uiView: MPVolumeView, context: Context) {}
@@ -31,33 +29,46 @@ struct NowPlayingView: View {
 
     var body: some View {
         let player = env.player
+
         NavigationStack {
             ZStack {
                 AppBackground()
+
                 if let book = player.currentBook, let section = player.currentSection {
                     GeometryReader { geo in
-                        let compactSpacing = min(max(geo.size.height * 0.018, 6), 12)
-                        let isCompact: Bool = geo.size.height < 600
-                        let controlsHeight: CGFloat = isCompact ? 300 : 390
-                        let widthLimit: CGFloat = geo.size.width - 48
-                        let heightLimit: CGFloat = geo.size.height - controlsHeight
-                        let coverWidth: CGFloat = min(min(widthLimit, heightLimit), 240)
-                        VStack(spacing: compactSpacing) {
-                            if coverWidth >= 80 {
-                                BookCoverView(bookId: book.id, title: book.title, width: coverWidth)
-                                    .padding(.top, 4)
+                        let isCompact = geo.size.height < 640
+                        let controlsBudget: CGFloat = isCompact ? 290 : 385
+                        let maxWidth = max(geo.size.width - 56, 120)
+                        let maxHeight = max(geo.size.height - controlsBudget, 90)
+                        // Book aspect ratio is ~2:3, so width is constrained by both width and (height * 2/3)
+                        let coverWidth = min(min(maxWidth, maxHeight * (2 / 3)), 230)
+
+                        VStack(spacing: isCompact ? 10 : 18) {
+                            Spacer(minLength: 4)
+
+                            if coverWidth >= 70 {
+                                BookCoverView(
+                                    bookId: book.id,
+                                    title: book.title,
+                                    isThumbnail: false,
+                                    cornerRadius: 6
+                                )
+                                .frame(width: coverWidth)
+                                .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: 10)
                             }
-                            VStack(spacing: 5) {
+
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(book.title)
-                                    .font(.system(.title2, design: .serif, weight: .bold))
-                                    .multilineTextAlignment(.center)
+                                    .font(.system(.title3, design: .serif, weight: .bold))
+                                    .foregroundStyle(.primary)
                                     .lineLimit(2)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.85)
+
                                 Text(section.title)
-                                    .font(.headline)
+                                    .font(.subheadline.weight(.medium))
                                     .foregroundStyle(Theme.accent)
-                                    .multilineTextAlignment(.center)
                                     .lineLimit(2)
+
                                 if !isCompact {
                                     Label(
                                         player.isPlayingOffline ? "Playing offline" : "Streaming",
@@ -65,32 +76,44 @@ struct NowPlayingView: View {
                                     )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .padding(.top, 2)
                                 }
                             }
-                            Spacer(minLength: 0)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
                             scrubber
+
                             transport
-                            HStack(spacing: 16) {
+
+                            HStack(spacing: 14) {
                                 SpeedButton()
+                                Spacer(minLength: 0)
                                 RoutePickerButton()
                                     .frame(width: 44, height: 44)
                                     .accessibilityLabel("Playback destination")
                                     .accessibilityIdentifier("now_playing_route_picker")
                             }
+
                             if !isCompact {
                                 HStack(spacing: 10) {
-                                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                                    Image(systemName: "speaker.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                     SystemVolumeSlider()
-                                        .frame(height: 44)
+                                        .frame(height: 36)
                                         .accessibilityLabel("Volume")
                                         .accessibilityIdentifier("now_playing_volume")
-                                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                                    Image(systemName: "speaker.wave.3.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
                             }
+
+                            Spacer(minLength: 4)
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 12)
-                        .frame(maxWidth: 560)
+                        .frame(maxWidth: 540)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
@@ -99,7 +122,9 @@ struct NowPlayingView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: {
+                    Button {
+                        dismiss()
+                    } label: {
                         Label("Close", systemImage: "chevron.down")
                     }
                     .accessibilityIdentifier("now_playing_close")
@@ -121,11 +146,14 @@ struct NowPlayingView: View {
 
     private var scrubber: some View {
         let player = env.player
-        let upper: Double = max(player.duration, 1)
+        let upper = max(player.duration, 1)
+        let current = isScrubbing ? scrubValue : min(player.elapsed, upper)
+        let remaining = max(player.duration - current, 0)
+
         return VStack(spacing: 4) {
             Slider(
                 value: Binding(
-                    get: { isScrubbing ? scrubValue : min(player.elapsed, upper) },
+                    get: { current },
                     set: { scrubValue = $0 }
                 ),
                 in: 0...upper,
@@ -138,30 +166,39 @@ struct NowPlayingView: View {
                     isScrubbing = editing
                 }
             )
+            .tint(Theme.accent)
             .accessibilityIdentifier("now_playing_scrubber")
             .accessibilityLabel("Playback position")
             .accessibilityValue("\(Theme.formatTime(player.elapsed)) elapsed, \(Theme.formatTime(max(player.duration - player.elapsed, 0))) remaining")
+
             HStack {
-                Text(Theme.formatTime(isScrubbing ? scrubValue : player.elapsed))
+                Text(Theme.formatTime(current))
                 Spacer()
-                Text("-" + Theme.formatTime(max(player.duration - (isScrubbing ? scrubValue : player.elapsed), 0)))
+                Text("-" + Theme.formatTime(remaining))
             }
-            .font(.caption.monospacedDigit())
+            .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
     }
 
     private var transport: some View {
         let player = env.player
-        return HStack(spacing: 28) {
-            Button { player.skip(by: -15) } label: {
-                Image(systemName: "gobackward.15").font(.title).frame(width: 56, height: 56)
+
+        return HStack(spacing: 32) {
+            Button {
+                player.skip(by: -15)
+            } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.title2.weight(.medium))
+                    .frame(width: 56, height: 56)
             }
             .keyboardShortcut("[", modifiers: .command)
             .accessibilityLabel("Rewind 15 seconds")
             .accessibilityIdentifier("skip_backward_button")
 
-            Button { player.togglePlayPause() } label: {
+            Button {
+                player.togglePlayPause()
+            } label: {
                 Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 72))
                     .foregroundStyle(Theme.accentGradient)
@@ -173,8 +210,12 @@ struct NowPlayingView: View {
             .accessibilityIdentifier("now_playing_play_pause")
             .sensoryFeedback(.impact, trigger: player.isPlaying)
 
-            Button { player.skip(by: 15) } label: {
-                Image(systemName: "goforward.15").font(.title).frame(width: 56, height: 56)
+            Button {
+                player.skip(by: 15)
+            } label: {
+                Image(systemName: "goforward.15")
+                    .font(.title2.weight(.medium))
+                    .frame(width: 56, height: 56)
             }
             .keyboardShortcut("]", modifiers: .command)
             .accessibilityLabel("Forward 15 seconds")
@@ -202,9 +243,9 @@ private struct SpeedButton: View {
             }
         } label: {
             Label("Speed \(Theme.formatSpeed(env.player.rate))", systemImage: "speedometer")
-                .font(.headline)
-                .padding(.horizontal, 20)
-                .frame(minHeight: 44)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
                 .background(.regularMaterial, in: Capsule())
         }
         .sensoryFeedback(.selection, trigger: env.player.rate)

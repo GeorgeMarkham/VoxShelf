@@ -176,7 +176,7 @@ private struct BookRow: View {
             openBook(book)
         } label: {
             HStack(spacing: 14) {
-                BookCoverView(bookId: book.id, title: book.title, width: 52)
+                BookCoverView(bookId: book.id, title: book.title, isThumbnail: true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title)
                         .font(.headline)

@@ -68,54 +68,6 @@ struct AppBackground: View {
     }
 }
 
-struct BookCoverView: View {
-    let bookId: String
-    let title: String
-    var width: CGFloat = 110
-
-    private var placeholder: some View {
-        let colors: [Color] = Theme.coverColors(for: bookId)
-        return ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "waveform")
-                .font(.system(size: width * 0.5, weight: .bold))
-                .foregroundStyle(.white.opacity(0.14))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(title)
-                .font(.system(size: max(width * 0.1, 10), weight: .bold, design: .serif))
-                .foregroundStyle(.white)
-                .lineLimit(4)
-                .multilineTextAlignment(.leading)
-                .padding(8)
-        }
-    }
-
-    var body: some View {
-        let url: URL? = CoverCache.shared.url(for: bookId, preferFull: width >= 100)
-        Group {
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        placeholder
-                    }
-                }
-            } else {
-                placeholder
-            }
-        }
-        .frame(width: width, height: width * 1.45)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(.black.opacity(0.18)).frame(width: 3)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .shadow(color: .black.opacity(0.3), radius: 4, x: 2, y: 3)
-        .accessibilityHidden(true)
-    }
-}
-
 struct CardBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
