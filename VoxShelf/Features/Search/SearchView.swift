@@ -35,16 +35,22 @@ private struct SearchContent: View {
     @Bindable var model: SearchViewModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
                 SearchField(text: $model.query)
                 FilterMenu(model: model)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+
             ResultsArea(model: model)
         }
-        .onSubmit { Task { await model.search() } }
+        .onSubmit {
+            Task { await model.search() }
+        }
         .task(id: model.query) {
             let current = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
             if current == model.lastSearchedQuery { return }
@@ -72,13 +78,13 @@ private struct SearchField: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: 36, minHeight: 36)
                 }
                 .accessibilityLabel("Clear search")
             }
         }
         .padding(.leading, 12)
-        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .padding(.trailing, text.isEmpty ? 12 : 4)
         .frame(minHeight: 44)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
@@ -96,13 +102,18 @@ private struct FilterMenu: View {
                 }
             }
             if model.activeFilterCount > 0 {
-                Button("Reset Filters", role: .destructive) { model.resetFilters() }
+                Button("Reset Filters", role: .destructive) {
+                    model.resetFilters()
+                }
             }
         } label: {
             Image(systemName: model.activeFilterCount > 0
                   ? "line.3.horizontal.decrease.circle.fill"
                   : "line.3.horizontal.decrease.circle")
-                .frame(minWidth: 44, minHeight: 44)
+                .font(.title3)
+                .foregroundStyle(model.activeFilterCount > 0 ? Theme.accent : .primary)
+                .frame(width: 44, height: 44)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .accessibilityLabel("Filter")
     }
@@ -127,7 +138,7 @@ private struct ResultsArea: View {
                     ? "No results match your filters."
                     : (model.hasSearched
                         ? "No audiobooks matched your search."
-                        : "Search public domain audiobooks by title."),
+                        : "Search public domain audiobooks by title or author."),
                 actionTitle: filtered ? "Reset Filters" : nil,
                 action: { model.resetFilters() }
             )
@@ -138,8 +149,11 @@ private struct ResultsArea: View {
                         BookRow(book: book)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 96)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -155,7 +169,7 @@ private struct StatusView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 44))
+                .font(.system(size: 42))
                 .foregroundStyle(Theme.accent)
             Text(text)
                 .font(.body)
@@ -168,6 +182,7 @@ private struct StatusView: View {
             }
         }
         .padding(32)
+        .frame(maxWidth: 420)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -182,34 +197,46 @@ private struct BookRow: View {
         Button {
             openBook(book)
         } label: {
-            HStack(spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 BookCoverView(bookId: book.id, title: book.title, isThumbnail: true)
+                    .frame(width: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title)
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+
                     Text(book.authorSummary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
+                        .lineLimit(1)
+
+                    HStack(spacing: 10) {
                         if let time = book.totalTime, !time.isEmpty {
                             Label(time, systemImage: "clock")
                         }
                         if offline {
                             Label("Offline", systemImage: "arrow.down.circle.fill")
+                                .foregroundStyle(Theme.accent)
                         }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
+                .layoutPriority(1)
+
+                Spacer(minLength: 4)
+
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
+            .padding(12)
             .frame(minHeight: 44)
-            .card()
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .task(id: book.id) {
             if case .downloaded = await env.downloads.state(for: book.id) { offline = true }

@@ -35,6 +35,10 @@ final class AudiobookPlayerService {
     @ObservationIgnored private var lastNPPlaying: Bool?
     @ObservationIgnored private var lastNPRate: Float = -.infinity
     @ObservationIgnored private var remoteConfigured = false
+    
+    @ObservationIgnored private var cachedArtworkBookId: String?
+    @ObservationIgnored private var cachedArtwork: UIImage?
+    @ObservationIgnored private var artworkLoadTask: Task<Void, Never>?
 
     private static let elapsedDeltaThreshold: Double = 0.25
     private static let durationDeltaThreshold: Double = 0.5
@@ -360,10 +364,12 @@ final class AudiobookPlayerService {
     private func updateNowPlaying(force: Bool = false) {
         guard let book = currentBook, let section = currentSection else { return }
 
+        let artworkChanged = cachedArtworkBookId != book.id && cachedArtwork != nil
         let metadataChanged =
             lastNPBookId != book.id ||
             lastNPSectionIndex != sectionIndex ||
-            lastNPTitle != section.title
+            lastNPTitle != section.title ||
+            artworkChanged
 
         let stateChanged =
             metadataChanged ||
@@ -381,7 +387,7 @@ final class AudiobookPlayerService {
         lastNPPlaying = isPlaying
         lastNPRate = rate
 
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: section.title,
             MPMediaItemPropertyAlbumTitle: book.title,
             MPMediaItemPropertyArtist: book.authorSummary,
@@ -389,6 +395,51 @@ final class AudiobookPlayerService {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0
         ]
+
+        if cachedArtworkBookId == book.id, let image = cachedArtwork {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in
+                image
+            }
+        }
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+
+        ensureArtworkLoaded(for: book)
+    }
+
+    private func ensureArtworkLoaded(for book: BookDetail) {
+        guard let coverURL = book.coverURL else {
+            if cachedArtworkBookId == book.id {
+                cachedArtworkBookId = nil
+                cachedArtwork = nil
+            }
+            return
+        }
+
+        // Already loaded for this book—no need to re-fetch on time ticks.
+        if cachedArtworkBookId == book.id, cachedArtwork != nil {
+            return
+        }
+
+        // Avoid starting duplicate concurrent downloads for the same book.
+        guard artworkLoadTask == nil else { return }
+
+        let bookId = book.id
+        artworkLoadTask = Task { [weak self] in
+            defer { self?.artworkLoadTask = nil }
+            do {
+                let (data, _) = try await URLSession.shared.data(from: coverURL)
+                guard !Task.isCancelled, let self, let image = UIImage(data: data) else { return }
+                guard self.currentBook?.id == bookId else { return }
+
+                self.cachedArtworkBookId = bookId
+                self.cachedArtwork = image
+                self.updateNowPlaying(force: true)
+            } catch {
+                guard !Task.isCancelled else { return }
+                print("Failed to load remote artwork: \(error.localizedDescription)")
+            }
+        }
     }
 }

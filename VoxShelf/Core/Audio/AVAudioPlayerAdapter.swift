@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import MediaPlayer
 
 @MainActor
 final class AVAudioPlayerAdapter: AudioPlayerProtocol {
@@ -214,6 +215,7 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         player.defaultRate = rate
         player.play()
         MPNowPlayingInfoCenter.default().playbackState = .playing
+        MPNowPlayingInfoCenter.default()
     }
 
     func pause() {
