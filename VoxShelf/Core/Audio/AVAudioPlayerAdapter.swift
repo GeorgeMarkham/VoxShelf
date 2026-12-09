@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import MediaPlayer
 
 @MainActor
 final class AVAudioPlayerAdapter: AudioPlayerProtocol {
@@ -213,11 +214,14 @@ final class AVAudioPlayerAdapter: AudioPlayerProtocol {
         // play() honours defaultRate and keeps stall-avoidance buffering; setting `rate` directly would bypass it.
         player.defaultRate = rate
         player.play()
+        MPNowPlayingInfoCenter.default().playbackState = .playing
+        MPNowPlayingInfoCenter.default()
     }
 
     func pause() {
         wantsPlay = false
         player.pause()
+        MPNowPlayingInfoCenter.default().playbackState = .paused
     }
 
     func seek(to seconds: Double) {
