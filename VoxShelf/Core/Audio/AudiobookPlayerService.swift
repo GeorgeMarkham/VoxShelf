@@ -40,6 +40,8 @@ final class AudiobookPlayerService {
     @ObservationIgnored private var cachedArtwork: UIImage?
     @ObservationIgnored private var artworkLoadTask: Task<Void, Never>?
 
+    @ObservationIgnored private var isAdvancingChapter = false
+
     private static let elapsedDeltaThreshold: Double = 0.25
     private static let durationDeltaThreshold: Double = 0.5
     private static let nowPlayingElapsedThreshold: Double = 1.0
@@ -58,11 +60,34 @@ final class AudiobookPlayerService {
         return book.sections[sectionIndex]
     }
 
+    /// Where the current chapter ends inside its shared file; nil for the last chapter or whole-file chapters.
+    private var currentChapterEnd: Double? {
+        guard let book = currentBook else { return nil }
+        let next = sectionIndex + 1
+        guard book.sections.indices.contains(next) else { return nil }
+        return book.sections[next].fileOffsetSeconds
+    }
+
     // MARK: Wiring
 
     private func wire() {
-        player.onTimeUpdate = { [weak self] seconds, total in
-            guard let self, seconds.isFinite, seconds >= 0 else { return }
+        player.onTimeUpdate = { [weak self] fileSeconds, fileTotal in
+            guard let self, fileSeconds.isFinite, fileSeconds >= 0 else { return }
+
+            var seconds = fileSeconds
+            var total = fileTotal
+            if let start = self.currentSection?.fileOffsetSeconds {
+                // Chapter inside a shared file: report time relative to the chapter.
+                if let end = self.currentChapterEnd, fileSeconds >= end {
+                    if !self.isAdvancingChapter {
+                        self.isAdvancingChapter = true
+                        self.advanceChapter()
+                    }
+                    return
+                }
+                seconds = max(fileSeconds - start, 0)
+                total = nil
+            }
 
             if let total, total.isFinite, total > 0, abs(self.duration - total) >= Self.durationDeltaThreshold {
                 self.duration = total
@@ -174,6 +199,7 @@ final class AudiobookPlayerService {
         if elapsed != safeStart { elapsed = safeStart }
         if duration != initialDuration { duration = initialDuration }
         pausedAt = nil
+        isAdvancingChapter = false
 
         if let streamURL = section.streamURL {
             if isPlayingOffline { isPlayingOffline = false }
@@ -218,7 +244,7 @@ final class AudiobookPlayerService {
 
     @inline(__always)
     private func loadAndStart(url: URL, startAt seconds: Double) {
-        player.load(url: url, startAt: seconds)
+        player.load(url: url, startAt: seconds + (currentSection?.fileOffsetSeconds ?? 0))
         player.setRate(rate)
         player.play()
     }
@@ -269,7 +295,7 @@ final class AudiobookPlayerService {
         guard seconds.isFinite else { return }
         let upper = duration > 0 ? duration : max(seconds, 0)
         let target = min(max(seconds, 0), upper)
-        player.seek(to: target)
+        player.seek(to: target + (currentSection?.fileOffsetSeconds ?? 0))
         if elapsed != target { elapsed = target }
         enqueueSave(notify: false)
         updateNowPlaying(force: true)

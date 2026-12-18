@@ -13,6 +13,11 @@ final class CatalogService {
     }
 
     func details(for bookId: String) async throws -> BookDetail {
+        if bookId.hasPrefix(AudiobookImporter.idPrefix),
+           let data = await files.readDetail(bookId: bookId),
+           let local = await Self.decodeDetail(data) {
+            return local
+        }
         do {
             return try await api.fetchBookDetails(for: bookId)
         } catch {
