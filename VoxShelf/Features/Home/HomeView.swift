@@ -1,9 +1,15 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var recents: [ProgressSnapshot] = []
     @State private var saved: [SavedBookSnapshot] = []
+    @State private var isImporting = false
+
+    private var importTypes: [UTType] {
+        [UTType(filenameExtension: "m4b"), .mpeg4Audio, .audio].compactMap { $0 }
+    }
 
     var body: some View {
         let current: ProgressSnapshot? = recents.first
@@ -25,6 +31,21 @@ struct HomeView: View {
         }
         .background(AppBackground())
         .navigationTitle("VoxShelf")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isImporting = true
+                } label: {
+                    Label("Import", systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("import_audiobook_button")
+            }
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: importTypes) { result in
+            if case .success(let url) = result {
+                env.importAudiobook(from: url)
+            }
+        }
         .task {
             await refreshLibrary()
         }
