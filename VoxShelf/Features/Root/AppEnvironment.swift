@@ -24,7 +24,7 @@ final class AppEnvironment {
         self.storageRoot = root
         self.catalog = CatalogService(api: LibriVoxAPI(httpClient: http), storageRoot: root)
         self.downloads = OfflineDownloadService(storageRoot: root, client: files, library: library)
-        self.player = AudiobookPlayerService(player: AudioStreamPlayer(), library: library, storageRoot: root)
+        self.player = AudiobookPlayerService(player: AVAudioPlayerAdapter(), library: library, storageRoot: root)
     }
 
     /// The book currently loaded in the audio player, if any.
