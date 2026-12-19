@@ -229,11 +229,13 @@ private struct ThemeCreatorView: View {
                     Text("Identity")
                 }
 
-                Section("Palette · hex colors") {
+                Section {
                     colorField("Background", value: $background)
                     colorField("Cards", value: $card)
                     colorField("Text", value: $text)
                     colorField("Accent", value: $accent)
+                } header: {
+                    Text("Palette · hex colors")
                 } footer: {
                     Text("Enter six-digit hex colors, without #. The preview updates as you type.")
                 }
