@@ -34,6 +34,11 @@ nonisolated final class CoverCache: @unchecked Sendable {
     }
 
     func url(for id: String, preferFull: Bool) -> URL? {
+        if id.hasPrefix(AudiobookImporter.idPrefix) {
+            let file = OfflineStorage.bookDirectory(root: OfflineStorage.defaultRoot(), bookId: id)
+                .appendingPathComponent(AudiobookImporter.coverFileName)
+            if FileManager.default.fileExists(atPath: file.path) { return file }
+        }
         lock.lock()
         let value: [String]? = entries[id]
         lock.unlock()

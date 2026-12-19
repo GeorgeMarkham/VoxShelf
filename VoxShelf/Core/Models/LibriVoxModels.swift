@@ -96,6 +96,8 @@ public struct ChapterSection: Codable, Sendable, Identifiable, Equatable, Hashab
     public let title: String
     public let playtimeSeconds: Int?
     public let streamURL: URL?
+    /// Where this chapter starts inside its audio file; nil when the file is the chapter.
+    public let fileOffsetSeconds: Double?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -104,6 +106,7 @@ public struct ChapterSection: Codable, Sendable, Identifiable, Equatable, Hashab
         case playtime
         case listenUrl = "listen_url"
         case filePath = "file_path"
+        case fileOffset = "file_offset"
     }
 
     public init(
@@ -111,13 +114,15 @@ public struct ChapterSection: Codable, Sendable, Identifiable, Equatable, Hashab
         sectionNumber: Int,
         title: String,
         playtimeSeconds: Int? = nil,
-        streamURL: URL? = nil
+        streamURL: URL? = nil,
+        fileOffsetSeconds: Double? = nil
     ) {
         self.id = id
         self.sectionNumber = sectionNumber
         self.title = title
         self.playtimeSeconds = playtimeSeconds
         self.streamURL = streamURL
+        self.fileOffsetSeconds = fileOffsetSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -157,6 +162,7 @@ public struct ChapterSection: Codable, Sendable, Identifiable, Equatable, Hashab
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         self.streamURL = chosen.flatMap(URL.init(string:))
+        self.fileOffsetSeconds = try? container.decodeIfPresent(Double.self, forKey: .fileOffset)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -166,6 +172,7 @@ public struct ChapterSection: Codable, Sendable, Identifiable, Equatable, Hashab
         try container.encode(title, forKey: .title)
         try container.encodeIfPresent(playtimeSeconds, forKey: .playtime)
         try container.encodeIfPresent(streamURL?.absoluteString, forKey: .listenUrl)
+        try container.encodeIfPresent(fileOffsetSeconds, forKey: .fileOffset)
     }
 }
 
@@ -235,7 +242,8 @@ public struct BookDetail: Codable, Sendable, Identifiable, Equatable, Hashable {
                 sectionNumber: index + 1,
                 title: section.title,
                 playtimeSeconds: section.playtimeSeconds,
-                streamURL: section.streamURL
+                streamURL: section.streamURL,
+                fileOffsetSeconds: section.fileOffsetSeconds
             )
         }
     }
