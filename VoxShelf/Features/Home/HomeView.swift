@@ -90,7 +90,7 @@ private struct NowListeningCard: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(record.bookTitle)
-                        .font(.system(.title3, design: .serif, weight: .bold))
+                        .font(Theme.headingFont)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
 

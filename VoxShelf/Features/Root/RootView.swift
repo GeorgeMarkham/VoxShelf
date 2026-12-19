@@ -16,15 +16,22 @@ enum RootTab: Hashable {
 
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
+    @AppStorage("selectedReadingTheme") private var selectedReadingTheme = "velaris"
+    @AppStorage("customReadingThemes") private var customThemeData = Data()
     @State private var selectedTab: RootTab = .home
     @State private var selectedBook: Book?
     @State private var homePath: [Book] = []
+
+    private var themeKey: String {
+        "\(selectedReadingTheme)-\(customThemeData.hashValue)"
+    }
 
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "books.vertical.fill", value: RootTab.home) {
                 NavigationStack(path: $homePath) {
                     HomeView()
+                        .id(themeKey)
                         .navigationDestination(for: Book.self) { book in
                             BookDetailView(book: book)
                         }
@@ -34,6 +41,7 @@ struct RootView: View {
 
             Tab("Search", systemImage: "magnifyingglass", value: RootTab.search) {
                 SearchView()
+                    .id(themeKey)
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
 
@@ -42,6 +50,8 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerView() }
             }
         }
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(.selection, trigger: selectedReadingTheme)
         .environment(\.openBook, OpenBookAction { book in
             selectedTab = .home
             selectedBook = book
@@ -54,6 +64,7 @@ struct RootView: View {
             set: { env.isNowPlayingPresented = $0 }
         )) {
             NowPlayingView()
+                .id(themeKey)
                 .environment(env)
         }
         .alert(
