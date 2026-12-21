@@ -27,6 +27,7 @@ struct SettingsView: View {
                                     }
                                 }
                                 .listRowBackground(Color(hex: theme.card).opacity(0.75))
+                                .listRowSeparator(.hidden)
                                 .swipeActions(edge: .trailing) {
                                     if isCustom(theme) {
                                         Button(role: .destructive) {
@@ -115,6 +116,7 @@ struct SettingsView: View {
             .foregroundStyle(Theme.foreground)
             .tint(Theme.accent)
             .scrollContentBackground(.hidden)
+            .listRowSeparator(.hidden)
             .background(AppBackground())
             .navigationTitle("Settings")
             .sheet(isPresented: $showingThemeCreator) {
