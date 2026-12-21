@@ -91,16 +91,19 @@ enum Theme {
 
 struct AppBackground: View {
     @AppStorage("selectedReadingTheme") private var selectedTheme = "velaris"
+    @AppStorage("customReadingThemes") private var customThemeData = Data()
 
     var body: some View {
         let _ = selectedTheme
+        let _ = customThemeData
+        let current: ReadingTheme = Theme.selected
         LinearGradient(
-            colors: [Theme.woodDark, Theme.woodDark.opacity(0.94)],
+            colors: [Color(hex: current.background), Color(hex: current.background).opacity(0.94)],
             startPoint: .top,
             endPoint: .bottom
         )
         .overlay {
-            ThemeDecoration()
+            ThemeDecoration(theme: current)
                 .allowsHitTesting(false)
         }
         .ignoresSafeArea()
@@ -118,17 +121,17 @@ private struct MotifSpec {
 
 private func motifSpec(_ motif: String) -> MotifSpec? {
     switch motif {
-    case "stars": return MotifSpec(symbols: ["star.fill", "sparkle", "circle.fill", "star.fill"], count: 90, minSize: 3, maxSize: 13, opacity: 0.55, rotates: true)
-    case "hearts": return MotifSpec(symbols: ["heart.fill", "sparkle"], count: 22, minSize: 4, maxSize: 11, opacity: 0.07, rotates: true)
-    case "magnifier": return MotifSpec(symbols: ["magnifyingglass"], count: 12, minSize: 8, maxSize: 18, opacity: 0.045, rotates: true)
-    case "books": return MotifSpec(symbols: ["book.closed.fill", "bookmark.fill", "pencil"], count: 14, minSize: 7, maxSize: 14, opacity: 0.04, rotates: true)
-    case "rain": return MotifSpec(symbols: ["drop.fill"], count: 36, minSize: 3, maxSize: 7, opacity: 0.06, rotates: false)
-    case "fog": return MotifSpec(symbols: ["cloud.fill", "moon.fill", "cloud.fill"], count: 8, minSize: 30, maxSize: 70, opacity: 0.03, rotates: false)
-    case "waves": return MotifSpec(symbols: ["water.waves", "sun.max.fill", "sparkle"], count: 16, minSize: 6, maxSize: 14, opacity: 0.05, rotates: false)
-    case "desire": return MotifSpec(symbols: ["sparkle", "drop.fill", "sparkle"], count: 16, minSize: 4, maxSize: 9, opacity: 0.12, rotates: true)
-    case "dots": return MotifSpec(symbols: ["circle.fill"], count: 90, minSize: 2, maxSize: 6, opacity: 0.05, rotates: false)
-    case "sun": return MotifSpec(symbols: ["sun.max.fill", "sparkle", "circle.fill"], count: 18, minSize: 4, maxSize: 10, opacity: 0.05, rotates: true)
-    case "leaves": return MotifSpec(symbols: ["leaf.fill", "leaf", "leaf.fill", "camera.macro"], count: 80, minSize: 5, maxSize: 12, opacity: 0.10, rotates: true)
+    case "stars": return MotifSpec(symbols: ["star.fill", "sparkle", "circle.fill", "star.fill"], count: 90, minSize: 3, maxSize: 13, opacity: 0.3, rotates: true)
+    case "hearts": return MotifSpec(symbols: ["heart.fill", "sparkle"], count: 26, minSize: 6, maxSize: 15, opacity: 0.2, rotates: true)
+    case "magnifier": return MotifSpec(symbols: ["magnifyingglass"], count: 14, minSize: 10, maxSize: 22, opacity: 0.14, rotates: true)
+    case "books": return MotifSpec(symbols: ["book.closed.fill", "bookmark.fill", "pencil"], count: 16, minSize: 9, maxSize: 18, opacity: 0.13, rotates: true)
+    case "rain": return MotifSpec(symbols: ["drop.fill"], count: 40, minSize: 4, maxSize: 9, opacity: 0.18, rotates: false)
+    case "fog": return MotifSpec(symbols: ["cloud.fill", "moon.fill", "cloud.fill"], count: 8, minSize: 36, maxSize: 90, opacity: 0.09, rotates: false)
+    case "waves": return MotifSpec(symbols: ["water.waves", "sun.max.fill", "sparkle"], count: 18, minSize: 8, maxSize: 18, opacity: 0.16, rotates: false)
+    case "desire": return MotifSpec(symbols: ["sparkle", "drop.fill", "sparkle"], count: 18, minSize: 5, maxSize: 12, opacity: 0.3, rotates: true)
+    case "dots": return MotifSpec(symbols: ["circle.fill"], count: 90, minSize: 3, maxSize: 8, opacity: 0.15, rotates: false)
+    case "sun": return MotifSpec(symbols: ["sun.max.fill", "sparkle", "circle.fill"], count: 20, minSize: 6, maxSize: 14, opacity: 0.15, rotates: true)
+    case "leaves": return MotifSpec(symbols: ["leaf.fill", "leaf", "leaf.fill", "camera.macro"], count: 90, minSize: 6, maxSize: 14, opacity: 0.26, rotates: true)
     default: return nil
     }
 }
@@ -152,7 +155,7 @@ struct MotifCanvas: View {
         content
             .mask {
                 LinearGradient(
-                    colors: [Color.white, Color.white.opacity(fades ? 0.35 : 1)],
+                    colors: [Color.white, Color.white.opacity(fades ? 0.7 : 1)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -221,13 +224,13 @@ private struct CorkboardCanvas: View {
                 grid.addLine(to: CGPoint(x: size.width, y: y))
                 y += step
             }
-            context.stroke(grid, with: .color(main.opacity(0.05)), lineWidth: 0.5)
+            context.stroke(grid, with: .color(main.opacity(0.13)), lineWidth: 0.6)
             for index in 0..<70 {
                 let px: CGFloat = unitRandom(index, 11) * size.width
                 let py: CGFloat = unitRandom(index, 12) * size.height
                 let d: CGFloat = 2 + 2 * unitRandom(index, 13)
                 let rect = CGRect(x: px - d / 2, y: py - d / 2, width: d, height: d)
-                context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.09)))
+                context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.22)))
             }
         }
     }
@@ -243,11 +246,11 @@ private struct VignetteBackdrop: View {
                     let px: CGFloat = unitRandom(index, 21) * size.width
                     let py: CGFloat = unitRandom(index, 22) * size.height
                     let rect = CGRect(x: px, y: py, width: 1.2, height: 1.2)
-                    context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.06)))
+                    context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.16)))
                 }
             }
             RadialGradient(
-                colors: [Color.clear, Color.black.opacity(0.28)],
+                colors: [Color.clear, Color.black.opacity(0.4)],
                 center: .center,
                 startRadius: 180,
                 endRadius: 560
@@ -262,13 +265,13 @@ private struct DesireGlow: View {
     var body: some View {
         ZStack {
             RadialGradient(
-                colors: [Color.clear, accent.opacity(0.16)],
+                colors: [Color.clear, accent.opacity(0.28)],
                 center: .center,
                 startRadius: 160,
                 endRadius: 560
             )
             LinearGradient(
-                colors: [Color.clear, accent.opacity(0.18)],
+                colors: [Color.clear, accent.opacity(0.3)],
                 startPoint: .center,
                 endPoint: .bottom
             )
@@ -277,8 +280,9 @@ private struct DesireGlow: View {
 }
 
 private struct ThemeDecoration: View {
+    let theme: ReadingTheme
+
     var body: some View {
-        let theme = Theme.selected
         MotifCanvas(motif: theme.effectiveMotif, main: Color(hex: theme.text), accent: Color(hex: theme.accent))
     }
 }

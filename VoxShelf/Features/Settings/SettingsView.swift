@@ -26,7 +26,7 @@ struct SettingsView: View {
                                         selectedTheme = theme.id
                                     }
                                 }
-                                .listRowBackground(Color(hex: theme.card).opacity(0.75))
+                                .listRowBackground(Color(hex: theme.card).opacity(0.6))
                                 .listRowSeparator(.hidden)
                                 .swipeActions(edge: .trailing) {
                                     if isCustom(theme) {
