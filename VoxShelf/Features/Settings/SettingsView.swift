@@ -197,6 +197,7 @@ private struct ThemeCreatorView: View {
     @State private var accent: String
     @State private var font: String
     @State private var detailFont: String
+    @State private var motif: String
 
     init(selectedTheme: Binding<String>, editing: ReadingTheme?) {
         _selectedTheme = selectedTheme
@@ -209,9 +210,17 @@ private struct ThemeCreatorView: View {
         _accent = State(initialValue: editing?.accent ?? "BBA5D8")
         _font = State(initialValue: editing?.font ?? "Serif")
         _detailFont = State(initialValue: editing?.secondaryFont ?? "Sans")
+        _motif = State(initialValue: editing?.effectiveMotif ?? "stars")
     }
 
     private let fontOptions = ["Serif", "Sans", "Rounded", "Condensed"]
+    private let motifOptions: [(String, String)] = [
+        ("stars", "Cute stars"), ("hearts", "Hearts"), ("desire", "Dark desire"),
+        ("magnifier", "Magnifying glasses"), ("books", "Books"), ("rain", "Rain"),
+        ("fog", "Fog & moons"), ("waves", "Waves"), ("sun", "Sunshine"),
+        ("leaves", "Forest floor"), ("dots", "Halftone dots"),
+        ("corkboard", "Corkboard grid"), ("vignette", "Soft vignette"), ("none", "None")
+    ]
 
     var body: some View {
         NavigationStack {
@@ -225,6 +234,11 @@ private struct ThemeCreatorView: View {
                     Picker("Metadata & controls font", selection: $detailFont) {
                         ForEach(fontOptions, id: \.self) { Text($0) }
                     }
+                    Picker("Background decoration", selection: $motif) {
+                        ForEach(motifOptions, id: \.0) { option in
+                            Text(option.1).tag(option.0)
+                        }
+                    }
                 } header: {
                     Text("Identity")
                 }
@@ -237,7 +251,7 @@ private struct ThemeCreatorView: View {
                 } header: {
                     Text("Palette · hex colors")
                 } footer: {
-                    Text("Enter six-digit hex colors, without #. The preview updates as you type.")
+                    Text("Tap a swatch to pick a color, or type a six-digit hex code without #.")
                 }
 
                 Section("Preview") {
@@ -259,6 +273,9 @@ private struct ThemeCreatorView: View {
                     .foregroundStyle(Color(hex: text))
                     .padding(14)
                     .background(Color(hex: card), in: RoundedRectangle(cornerRadius: 16))
+                    .background {
+                        MotifCanvas(motif: motif, main: Color(hex: text), accent: Color(hex: accent))
+                    }
                     .listRowBackground(Color(hex: background))
                 }
             }
@@ -291,9 +308,12 @@ private struct ThemeCreatorView: View {
                 .onChange(of: value.wrappedValue) { _, newValue in
                     value.wrappedValue = String(newValue.uppercased().filter { $0.isHexDigit }.prefix(6))
                 }
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Color(hex: value.wrappedValue))
-                .frame(width: 26, height: 26)
+            ColorPicker("", selection: Binding<Color>(
+                get: { Color(hex: value.wrappedValue) },
+                set: { value.wrappedValue = $0.hexString }
+            ), supportsOpacity: false)
+            .labelsHidden()
+            .frame(width: 44, height: 44)
         }
     }
 
@@ -305,7 +325,7 @@ private struct ThemeCreatorView: View {
             mood: "A personal color story, made by you.", background: normalized(background, fallback: "242229"),
             card: normalized(card, fallback: "44414C"), text: normalized(text, fallback: "F0EAE4"),
             accent: normalized(accent, fallback: "BBA5D8"), font: font,
-            detailFont: detailFont
+            detailFont: detailFont, motif: motif
         )
         var themes = ReadingTheme.custom
         if let index = themes.firstIndex(where: { $0.id == theme.id }) {

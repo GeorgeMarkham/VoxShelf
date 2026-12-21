@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Theme {
     static var selected: ReadingTheme {
@@ -98,7 +99,7 @@ struct AppBackground: View {
             startPoint: .top,
             endPoint: .bottom
         )
-        .overlay(alignment: .topTrailing) {
+        .overlay {
             ThemeDecoration()
                 .allowsHitTesting(false)
         }
@@ -106,38 +107,193 @@ struct AppBackground: View {
     }
 }
 
-private struct ThemeDecoration: View {
+private struct MotifSpec {
+    var symbols: [String]
+    var count: Int
+    var minSize: CGFloat
+    var maxSize: CGFloat
+    var opacity: Double
+    var rotates: Bool
+}
+
+private func motifSpec(_ motif: String) -> MotifSpec? {
+    switch motif {
+    case "stars": return MotifSpec(symbols: ["star.fill", "sparkle", "circle.fill", "star.fill"], count: 90, minSize: 3, maxSize: 13, opacity: 0.55, rotates: true)
+    case "hearts": return MotifSpec(symbols: ["heart.fill", "sparkle"], count: 22, minSize: 4, maxSize: 11, opacity: 0.07, rotates: true)
+    case "magnifier": return MotifSpec(symbols: ["magnifyingglass"], count: 12, minSize: 8, maxSize: 18, opacity: 0.045, rotates: true)
+    case "books": return MotifSpec(symbols: ["book.closed.fill", "bookmark.fill", "pencil"], count: 14, minSize: 7, maxSize: 14, opacity: 0.04, rotates: true)
+    case "rain": return MotifSpec(symbols: ["drop.fill"], count: 36, minSize: 3, maxSize: 7, opacity: 0.06, rotates: false)
+    case "fog": return MotifSpec(symbols: ["cloud.fill", "moon.fill", "cloud.fill"], count: 8, minSize: 30, maxSize: 70, opacity: 0.03, rotates: false)
+    case "waves": return MotifSpec(symbols: ["water.waves", "sun.max.fill", "sparkle"], count: 16, minSize: 6, maxSize: 14, opacity: 0.05, rotates: false)
+    case "desire": return MotifSpec(symbols: ["sparkle", "drop.fill", "sparkle"], count: 16, minSize: 4, maxSize: 9, opacity: 0.12, rotates: true)
+    case "dots": return MotifSpec(symbols: ["circle.fill"], count: 90, minSize: 2, maxSize: 6, opacity: 0.05, rotates: false)
+    case "sun": return MotifSpec(symbols: ["sun.max.fill", "sparkle", "circle.fill"], count: 18, minSize: 4, maxSize: 10, opacity: 0.05, rotates: true)
+    case "leaves": return MotifSpec(symbols: ["leaf.fill", "leaf", "leaf.fill", "camera.macro"], count: 80, minSize: 5, maxSize: 12, opacity: 0.10, rotates: true)
+    default: return nil
+    }
+}
+
+private func unitRandom(_ index: Int, _ salt: Int) -> CGFloat {
+    var h: UInt64 = UInt64(index + 1) &* 7919 &+ UInt64(salt + 1) &* 104729
+    h = h &* 6364136223846793005 &+ 1442695040888963407
+    h = h ^ (h >> 29)
+    h = h &* 6364136223846793005 &+ 1442695040888963407
+    return CGFloat((h >> 33) % 10000) / 10000
+}
+
+struct MotifCanvas: View {
+    let motif: String
+    let main: Color
+    let accent: Color
+
+    private var fades: Bool { motif != "stars" }
+
     var body: some View {
-        let id = Theme.selected.id
-        Group {
-            if ["velaris", "court", "orbital", "roadtrip"].contains(id) {
-                Canvas { context, size in
-                    for index in 0..<42 {
-                        let x = CGFloat((index * 73 + 19) % 320)
-                        let y = CGFloat((index * 47 + 13) % 470)
-                        let rect = CGRect(x: x, y: y, width: index % 7 == 0 ? 3 : 1.5, height: index % 7 == 0 ? 3 : 1.5)
-                        context.fill(Path(ellipseIn: rect), with: .color(Theme.foreground.opacity(index % 7 == 0 ? 0.48 : 0.22)))
-                    }
+        content
+            .mask {
+                LinearGradient(
+                    colors: [Color.white, Color.white.opacity(fades ? 0.35 : 1)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if motif == "corkboard" {
+            CorkboardCanvas(main: main)
+        } else if motif == "vignette" {
+            VignetteBackdrop(main: main)
+        } else if motif == "desire" {
+            ZStack {
+                DesireGlow(accent: accent)
+                symbolCanvas
+            }
+        } else {
+            symbolCanvas
+        }
+    }
+
+    @ViewBuilder private var symbolCanvas: some View {
+        if let spec = motifSpec(motif) {
+            Canvas { context, size in
+                for index in 0..<spec.count {
+                    let name: String = spec.symbols[index % spec.symbols.count]
+                    var resolved = context.resolve(Image(systemName: name))
+                    resolved.shading = .color(index % 4 == 1 ? accent : main)
+                    let x: CGFloat = unitRandom(index, 1) * size.width
+                    let y: CGFloat = unitRandom(index, 2) * size.height
+                    let big: CGFloat = unitRandom(index, 3)
+                    let s: CGFloat = spec.minSize + (spec.maxSize - spec.minSize) * big * big
+                    let alpha: Double = spec.opacity * (0.45 + 0.55 * Double(unitRandom(index, 4)))
+                    let angle: Double = spec.rotates ? Double(unitRandom(index, 5)) * 0.9 - 0.45 : 0
+                    let k: CGFloat = s / max(resolved.size.width, resolved.size.height, 1)
+                    var c = context
+                    c.opacity = alpha
+                    c.translateBy(x: x, y: y)
+                    c.rotate(by: .radians(angle))
+                    c.scaleBy(x: k, y: k)
+                    c.draw(resolved, at: .zero, anchor: .center)
                 }
-                .frame(width: 320, height: 470)
-                .mask(LinearGradient(colors: [.white, .clear], startPoint: .topTrailing, endPoint: .bottomLeading))
-            } else if ["academia", "rain", "annotated", "bronze"].contains(id) {
-                Image(systemName: "sparkle")
-                    .font(.system(size: 170, weight: .ultraLight))
-                    .foregroundStyle(Theme.accent.opacity(0.10))
-                    .padding(28)
-            } else if ["casefile", "credits", "touch"].contains(id) {
-                Image(systemName: "eye")
-                    .font(.system(size: 150, weight: .ultraLight))
-                    .foregroundStyle(Theme.accent.opacity(0.08))
-                    .padding(28)
+            }
+        } else {
+            Color.clear
+        }
+    }
+}
+
+private struct CorkboardCanvas: View {
+    let main: Color
+
+    var body: some View {
+        Canvas { context, size in
+            var grid = Path()
+            let step: CGFloat = 32
+            var x: CGFloat = 0
+            while x <= size.width {
+                grid.move(to: CGPoint(x: x, y: 0))
+                grid.addLine(to: CGPoint(x: x, y: size.height))
+                x += step
+            }
+            var y: CGFloat = 0
+            while y <= size.height {
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: size.width, y: y))
+                y += step
+            }
+            context.stroke(grid, with: .color(main.opacity(0.05)), lineWidth: 0.5)
+            for index in 0..<70 {
+                let px: CGFloat = unitRandom(index, 11) * size.width
+                let py: CGFloat = unitRandom(index, 12) * size.height
+                let d: CGFloat = 2 + 2 * unitRandom(index, 13)
+                let rect = CGRect(x: px - d / 2, y: py - d / 2, width: d, height: d)
+                context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.09)))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    }
+}
+
+private struct VignetteBackdrop: View {
+    let main: Color
+
+    var body: some View {
+        ZStack {
+            Canvas { context, size in
+                for index in 0..<220 {
+                    let px: CGFloat = unitRandom(index, 21) * size.width
+                    let py: CGFloat = unitRandom(index, 22) * size.height
+                    let rect = CGRect(x: px, y: py, width: 1.2, height: 1.2)
+                    context.fill(Path(ellipseIn: rect), with: .color(main.opacity(0.06)))
+                }
+            }
+            RadialGradient(
+                colors: [Color.clear, Color.black.opacity(0.28)],
+                center: .center,
+                startRadius: 180,
+                endRadius: 560
+            )
+        }
+    }
+}
+
+private struct DesireGlow: View {
+    let accent: Color
+
+    var body: some View {
+        ZStack {
+            RadialGradient(
+                colors: [Color.clear, accent.opacity(0.16)],
+                center: .center,
+                startRadius: 160,
+                endRadius: 560
+            )
+            LinearGradient(
+                colors: [Color.clear, accent.opacity(0.18)],
+                startPoint: .center,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+
+private struct ThemeDecoration: View {
+    var body: some View {
+        let theme = Theme.selected
+        MotifCanvas(motif: theme.effectiveMotif, main: Color(hex: theme.text), accent: Color(hex: theme.accent))
     }
 }
 
 extension Color {
+    var hexString: String {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let ri = Int((min(max(r, 0), 1) * 255).rounded())
+        let gi = Int((min(max(g, 0), 1) * 255).rounded())
+        let bi = Int((min(max(b, 0), 1) * 255).rounded())
+        return String(format: "%02X%02X%02X", ri, gi, bi)
+    }
+
     init(hex: String) {
         let value = UInt64(hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted), radix: 16) ?? 0
         self.init(.sRGB, red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255, opacity: 1)
@@ -155,6 +311,18 @@ struct ReadingTheme: Identifiable, Codable, Equatable {
     var accent: String
     var font: String
     var detailFont: String? = nil
+    var motif: String? = nil
+
+    private static let defaultMotifs: [String: String] = [
+        "velaris": "stars", "court": "stars", "cottage": "leaves", "casefile": "corkboard",
+        "academia": "vignette", "maincharacter": "hearts", "coastal": "waves", "bronze": "vignette",
+        "orbital": "stars", "highlight": "vignette", "touch": "desire", "credits": "fog",
+        "murder": "magnifier", "rain": "vignette", "sadgirl": "vignette", "annotated": "vignette",
+        "roadtrip": "stars", "panel": "dots", "notes": "stars", "tbr": "books"
+    ]
+
+    /// Background decoration style.
+    var effectiveMotif: String { motif ?? Self.defaultMotifs[id] ?? "none" }
 
     private static let defaultDetailFonts: [String: String] = [
         "cottage": "Sans", "casefile": "Condensed", "orbital": "Rounded",
@@ -175,7 +343,7 @@ struct ReadingTheme: Identifiable, Codable, Equatable {
         .init(id: "bronze", name: "Bronze Age Dispatch", category: "Mythology & Historical Fiction", mood: "Hubris, gods meddling in group chats, and chariot-dust epics.", background: "482D20", card: "64432B", text: "F4E4C5", accent: "D18C32", font: "Serif"),
         .init(id: "orbital", name: "Orbital Commute", category: "Sci-Fi & Speculative", mood: "Cryo-sleep narrators, neon airlocks, and 2x-speed starships.", background: "0B1018", card: "303A45", text: "DDF8FA", accent: "9A72F2", font: "Sans"),
         .init(id: "highlight", name: "Highlight & Underline", category: "Non-Fiction & Essays", mood: "Dog-eared margins, productivity spirals, and “wait, rewind 30 seconds.”", background: "252729", card: "4B4D4A", text: "F3F1E9", accent: "D9DC46", font: "Sans"),
-        .init(id: "touch", name: "Touch Her & Die", category: "Dark Romance", mood: "Obsessive anti-heroes, morally bankrupt plots, and checking if anyone is reading over your shoulder.", background: "100F12", card: "451B25", text: "EEE5E1", accent: "C53850", font: "Serif"),
+        .init(id: "touch", name: "Touch Her & Die", category: "Dark Romance", mood: "Obsessive anti-heroes, morally bankrupt plots, and checking if anyone is reading over your shoulder.", background: "0A0407", card: "3D0F1C", text: "F1E1DD", accent: "E0365B", font: "Serif"),
         .init(id: "credits", name: "After the Credits", category: "Horror & Gothic", mood: "Creaking floorboards, fog-soaked manors, and instantly turning the hallway light back on.", background: "171A1B", card: "394144", text: "E8ECE9", accent: "9AAE76", font: "Serif"),
         .init(id: "murder", name: "Murder in the Drawing Room", category: "Cozy Mystery", mood: "Poisoned tea, nosy villagers, and solving the twist twenty minutes before the narrator.", background: "1E3026", card: "514636", text: "F0E6D4", accent: "C3A044", font: "Serif"),
         .init(id: "rain", name: "Yearning in the Rain", category: "Regency & Period Drama", mood: "Hand-flexing tension, candlelit ballrooms, and letters folded three times.", background: "152D32", card: "3C505B", text: "E7ECE9", accent: "D5B982", font: "Serif"),
