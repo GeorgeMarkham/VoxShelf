@@ -31,6 +31,26 @@ final class AppEnvironment {
     var currentBook: BookDetail? { player.currentBook }
 
     private let storageRoot: URL
+    private var isSyncingImports = false
+
+    /// Brings in audiobooks that were imported on the user's other devices.
+    func syncImportedBooks() {
+        guard !isSyncingImports else { return }
+        isSyncingImports = true
+        Task { @MainActor in
+            let pulled = await ImportedBookSync.pull(root: storageRoot)
+            for book in pulled {
+                guard let detail = try? JSONDecoder().decode(BookDetail.self, from: book.detailData) else { continue }
+                for index in detail.sections.indices {
+                    await library.recordDownloadedChapter(
+                        bookId: book.bookId, bookTitle: detail.title, sectionIndex: index,
+                        relativeFilePath: book.relativePath, fileBytes: index == 0 ? book.bytes : 0
+                    )
+                }
+            }
+            isSyncingImports = false
+        }
+    }
 
     func importAudiobook(from url: URL) {
         Task { @MainActor in
@@ -82,6 +102,9 @@ final class AppEnvironment {
                     bookId: item.bookId, title: item.title,
                     authorsSummary: detail.authorSummary, totalTime: total
                 )
+                let importedId = item.bookId
+                let root = storageRoot
+                Task { await ImportedBookSync.upload(bookId: importedId, root: root) }
                 await player.play(book: detail, sectionIndex: 0)
             } catch {
                 player.playbackError = "We couldn't import that audiobook."

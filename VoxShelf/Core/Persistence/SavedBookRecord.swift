@@ -3,11 +3,11 @@ import SwiftData
 
 @Model
 final class SavedBookRecord {
-    @Attribute(.unique) var bookId: String
-    var title: String
-    var authorsSummary: String
+    var bookId: String = ""
+    var title: String = ""
+    var authorsSummary: String = ""
     var totalTime: String?
-    var savedAt: Date
+    var savedAt: Date = Date.now
 
     init(
         bookId: String,
