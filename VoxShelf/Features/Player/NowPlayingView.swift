@@ -59,7 +59,7 @@ struct NowPlayingView: View {
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(book.title)
-                                    .font(.system(.title3, design: .serif, weight: .bold))
+                                    .font(Theme.headingFont)
                                     .foregroundStyle(.primary)
                                     .lineLimit(2)
                                     .minimumScaleFactor(0.85)
