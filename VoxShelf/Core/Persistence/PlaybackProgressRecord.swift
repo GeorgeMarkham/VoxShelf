@@ -3,14 +3,14 @@ import SwiftData
 
 @Model
 final class PlaybackProgressRecord {
-    @Attribute(.unique) var bookId: String
-    var bookTitle: String
+    var bookId: String = ""
+    var bookTitle: String = ""
     var authorsSummary: String = ""
-    var sectionIndex: Int
-    var sectionTitle: String
-    var elapsedSeconds: Double
+    var sectionIndex: Int = 0
+    var sectionTitle: String = ""
+    var elapsedSeconds: Double = 0
     var totalSectionSeconds: Double?
-    var updatedAt: Date
+    var updatedAt: Date = Date.now
 
     init(
         bookId: String,

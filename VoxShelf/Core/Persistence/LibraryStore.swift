@@ -15,9 +15,20 @@ final class LibraryStore {
 
     static func makeContainer(inMemory: Bool = false) -> ModelContainer {
         let schema = Schema([PlaybackProgressRecord.self, SavedBookRecord.self, DownloadedChapterRecord.self])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
-        if let container = try? ModelContainer(for: schema, configurations: [config]) { return container }
-        let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let cloudSchema = Schema([PlaybackProgressRecord.self, SavedBookRecord.self])
+        let localSchema = Schema([DownloadedChapterRecord.self])
+        // Progress and saved books sync through iCloud; downloaded files are per-device.
+        let cloud = ModelConfiguration(
+            "Cloud", schema: cloudSchema, isStoredInMemoryOnly: inMemory,
+            cloudKitDatabase: inMemory ? .none : .private("iCloud.com.gmarkham.VoxShelf")
+        )
+        let local = ModelConfiguration(
+            "default", schema: localSchema, isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none
+        )
+        if let container = try? ModelContainer(for: schema, configurations: [cloud, local]) { return container }
+        let cloudOff = ModelConfiguration("Cloud", schema: cloudSchema, isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
+        if let container = try? ModelContainer(for: schema, configurations: [cloudOff, local]) { return container }
+        let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         do { return try ModelContainer(for: schema, configurations: [memory]) }
         catch { fatalError("Could not create in-memory ModelContainer: \(error)") }
     }
